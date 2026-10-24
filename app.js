@@ -131,6 +131,48 @@
     goHome(800);
   }
 
+  // ---------- télé : croix « arrêter la partie pour tout le monde » ----------
+  function tvQuitInit() {
+    if (document.getElementById('tvx')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'tvx';
+    b.className = 'tvx';
+    b.setAttribute('aria-label', 'Arrêter la partie pour tout le monde');
+    b.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    b.addEventListener('click', tvQuitAsk);
+    document.body.appendChild(b);
+  }
+
+  function tvQuitAsk() {
+    if (document.getElementById('tvq')) return;
+    var d = document.createElement('div');
+    d.id = 'tvq';
+    d.className = 'tvq';
+    d.innerHTML = '<div class="box"><h2 class="display">Arrêter la partie ?</h2><p>Tous les joueurs seront déconnectés.</p>' +
+      '<div class="row"><button type="button" id="tvq-no" class="no">Continuer</button><button type="button" id="tvq-yes" class="yes">Arrêter pour tous</button></div></div>';
+    document.body.appendChild(d);
+    on('tvq-no', 'click', tvQuitCancel);
+    on('tvq-yes', 'click', function () {
+      if (C.engine) C.engine.close('La télé');
+      goHome(600);
+    });
+    $('tvq-no').focus();
+  }
+
+  function tvQuitCancel() {
+    var d = document.getElementById('tvq');
+    if (d && d.parentNode) d.parentNode.removeChild(d);
+  }
+
+  // Télécommande : Retour (Tizen 10009) ou Échap ouvre/ferme la demande ; flèches gauche/droite changent de bouton.
+  document.addEventListener('keydown', function (e) {
+    if (!C.tv || !C.engine) return;
+    var k = e.keyCode, open = !!document.getElementById('tvq');
+    if (k === 10009 || k === 27) { e.preventDefault(); if (open) tvQuitCancel(); else tvQuitAsk(); return; }
+    if (open && (k === 37 || k === 39)) { e.preventDefault(); $(k === 37 ? 'tvq-no' : 'tvq-yes').focus(); }
+  });
+
   function goHome(delay) {
     lsDel('sc_sess');
     boot('Retour à l\'accueil…');
@@ -169,7 +211,7 @@
     C.tv = !!sess.tv;
     document.body.className = C.tv ? 'tv' : 'phone';
     var verEl = document.getElementById('ver'); if (verEl) verEl.textContent = C.tv ? APP_VERSION : '';
-    if (C.tv) { sizeTv(); window.addEventListener('resize', sizeTv); }
+    if (C.tv) { sizeTv(); window.addEventListener('resize', sizeTv); tvQuitInit(); }
     try { history.replaceState(null, '', C.tv ? '?tv' : '?r=' + sess.code); } catch (e) {}
     if (sess.engine) C.engine = makeEngine(sess.code, state, sess.tv);
     loadSeason();
