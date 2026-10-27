@@ -86,6 +86,20 @@
     return lev(x, y) <= (L <= 4 ? 0 : L <= 7 ? 1 : L <= 15 ? 2 : 3);
   }
 
+  // Petit Bac : « en double » seulement pour le même mot (pluriel, accent, orthographe proche).
+  // Deux vrais mots du dictionnaire différents (table / tablier / tableau) ne sont jamais des doublons.
+  function bacSame(a, b, checkWord) {
+    if (String(a).replace(/\D+/g, ' ').trim() !== String(b).replace(/\D+/g, ' ').trim()) return false;
+    var x = phon(normText(a)), y = phon(normText(b));
+    if (!x || !y) return false;
+    if (x === y) return true;
+    var pa = plainWord(a), pb = plainWord(b);
+    if (checkWord && pa && pb && pa.charAt(0) === pb.charAt(0) &&
+        checkWord(pa.charAt(0), pa) === true && checkWord(pb.charAt(0), pb) === true) return false;
+    var L = Math.max(x.length, y.length);
+    return lev(x, y) <= (L <= 7 ? 0 : L <= 12 ? 1 : 2);
+  }
+
   // Un mot « nu » : minuscules, sans accents, lettres seulement (comme le dictionnaire de La Bombe).
   function plainWord(str) {
     var t = String(str == null ? '' : str).toLowerCase();
@@ -998,6 +1012,7 @@
     if (item.g === 'petitbac') {
       var cats = shuffle(((this.o.bank.petitbac_cats) || ['Pays', 'Prénom', 'Animal', 'Métier', 'Fruit ou légume']).slice()).slice(0, 5);
       s.cur.l = q.l;
+      if (this.o.loadWords && q.l) this.o.loadWords(String(q.l).toLowerCase());
       s.cur.cats = cats;
       s.cur.step = 'write';
       s.checked = {};
@@ -1236,7 +1251,7 @@
         res[p.pid] = { role: imp ? 'imp' : 'civ', vote: vote, ok: ok, caught: caught, pts: pts * mult };
       });
     } else if (cur.g === 'petitbac') {
-      var sheet = cur.sheet || {}, act = this.active(), rej = s.bacRej || {};
+      var self = this, sheet = cur.sheet || {}, act = this.active(), rej = s.bacRej || {};
       var valid = {};
       Object.keys(sheet).forEach(function (pid) {
         var others = act.filter(function (p) { return p.pid !== pid; }).length;
@@ -1251,7 +1266,7 @@
         var total = 0, uniq = 0;
         var marks = sheet[pid].map(function (x, i) {
           if (!valid[pid][i]) return { w: x.w, st: x.w ? (x.ok ? 'rej' : 'bad') : 'empty', pts: 0 };
-          var shared = Object.keys(sheet).some(function (o) { return o !== pid && valid[o][i] && similar(sheet[o][i].w, x.w); });
+          var shared = Object.keys(sheet).some(function (o) { return o !== pid && valid[o][i] && bacSame(sheet[o][i].w, x.w, self.o.checkWord); });
           var pts = shared ? BAC_POINTS.shared : BAC_POINTS.unique;
           if (!shared) uniq++;
           total += pts;

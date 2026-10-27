@@ -634,6 +634,9 @@
   function avR(p, rem, ghost) {
     return '<span class="av' + (ghost ? ' ghost' : '') + '" style="width:' + rem + 'rem;height:' + rem + 'rem;font-size:' + (rem * 0.45) + 'rem;background:' + COLORS[p.color] + '">' + initial(p) + '</span>';
   }
+  // Identifiant unique d'une épreuve : le numéro de manche seul peut se répéter (nouvelle partie, hôte relancé).
+  function rkey(S) { return S.round + ':' + (S.cur && S.cur.startedAt ? S.cur.startedAt : ''); }
+
   function answeredSet() {
     var o = {};
     (C.S.answered || []).forEach(function (pid) { o[pid] = true; });
@@ -1624,7 +1627,7 @@
   // ---------- Petit Bac ----------
   function phoneBac() {
     var S = C.S, cur = S.cur, ans = answeredSet();
-    if (!C.bac || C.bac.round !== S.round) C.bac = { round: S.round, w: cur.cats.map(function () { return ''; }), done: false };
+    if (!C.bac || C.bac.round !== rkey(S)) C.bac = { round: rkey(S), w: cur.cats.map(function () { return ''; }), done: false };
     if (cur.step === 'write') {
       var done = C.bac.done || ans[me.pid];
       var key = 'pb|' + S.round + '|w|' + (done ? 1 : 0);
@@ -1689,11 +1692,11 @@
   function nowMs() { return window.performance && performance.now ? performance.now() : Date.now(); }
   function phoneReflexe() {
     var S = C.S, cur = S.cur;
-    if (!C.rx || C.rx.round !== S.round) {
-      C.rx = { round: S.round, start: nowMs(), state: 'wait', go: 0, sent: null };
+    if (!C.rx || C.rx.round !== rkey(S)) {
+      C.rx = { round: rkey(S), start: nowMs(), state: 'wait', go: 0, sent: null };
       clearTimeout(C.rxT);
       C.rxT = setTimeout(function () {
-        if (!C.rx || C.rx.round !== S.round || C.rx.state !== 'wait') return;
+        if (!C.rx || C.rx.round !== rkey(S) || C.rx.state !== 'wait') return;
         C.rx.state = 'go';
         var pad = $('rxpad');
         if (pad) { pad.className = 'rxpad go'; pad.innerHTML = '<b>TAPE !</b>'; }
@@ -1965,7 +1968,7 @@
 
   function phoneGeo() {
     var S = C.S, cur = S.cur, ans = answeredSet();
-    if (!C.geo || C.geo.round !== S.round) C.geo = { round: S.round, v: null, pin: null, sent: false };
+    if (!C.geo || C.geo.round !== rkey(S)) C.geo = { round: rkey(S), v: null, pin: null, sent: false };
     var g = C.geo, done = g.sent || ans[me.pid];
     var p = findP(me.pid);
     var ctl = done ? '' : '<div class="gctl"><button type="button" class="gb" id="gzi" aria-label="Zoom avant">+</button>' +
@@ -2036,7 +2039,7 @@
   // ---------- Pile-poil ----------
   function phoneChrono() {
     var S = C.S, cur = S.cur, ans = answeredSet();
-    if (!C.cl || C.cl.round !== S.round) C.cl = { round: S.round, start: nowMs(), sent: null };
+    if (!C.cl || C.cl.round !== rkey(S)) C.cl = { round: rkey(S), start: nowMs(), sent: null };
     var cl = C.cl, done = cl.sent != null || ans[me.pid];
     var key = 'ch|' + S.round + '|' + (done ? 1 : 0);
     var fresh = setView(key, '<div class="ph">' + topbar() +
