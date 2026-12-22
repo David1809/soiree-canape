@@ -1,7 +1,7 @@
 // Service worker minimal : rend le jeu installable et garde l'interface
 // disponible si le réseau hésite. Toujours le réseau d'abord, pour recevoir les mises à jour.
-var CACHE = 'soiree-canape-v37';
-var SHELL = ['./', 'index.html', 'style.css?v=30', 'app.js?v=30', 'engine.js?v=30', 'geoview.js?v=30', 'questions.js?v=30', 'geo.js?v=30', 'vendor/supabase.js?v=30', 'vendor/qrcode.js?v=30', 'vendor/legacy.js?v=30', 'old.css?v=30', 'icon-192.png', 'die.svg'];
+var CACHE = 'soiree-canape-v38';
+var SHELL = ['./', 'index.html', 'style.css?v=38', 'app.js?v=38', 'engine.js?v=38', 'geoview.js?v=38', 'questions.js?v=38', 'geo.js?v=38', 'vendor/supabase.js?v=38', 'vendor/qrcode.js?v=38', 'vendor/legacy.js?v=38', 'old.css?v=38', 'icon-192.png', 'die.svg'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
@@ -17,10 +17,13 @@ self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(fetch(req).then(function (res) {
-    var copy = res.clone();
-    caches.open(CACHE).then(function (c) { c.put(req, copy); });
+    if (res.ok) {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (c) { c.put(req, copy); });
+    }
     return res;
   }).catch(function () {
-    return caches.match(req, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); });
+    return caches.match(req, { ignoreSearch: true }).then(function (r) { // la page d'accueil ne remplace que des pages, jamais un dictionnaire ou une image
+      return r || (req.mode === 'navigate' ? caches.match('index.html') : Response.error()); });
   }));
 });

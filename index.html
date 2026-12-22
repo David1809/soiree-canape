@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap">
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 <script>
 // Vieux navigateurs (ex. télé Samsung = Chrome 56) : pas de « gap » en flexbox ni de grille CSS -> feuille de secours.
 (function () {
@@ -21,7 +21,7 @@
   if (!/Chrome|Android/.test(ua) && (m = /Version\/(\d+)\.(\d+).*Safari/.exec(ua)) && (+m[1] < 14 || (+m[1] === 14 && +m[2] < 1))) old = true;
   if (window.__forceOldCss) old = true;
   window.__oldCss = old;
-  if (old) document.write('<link rel="stylesheet" href="old.css?v=37">');
+  if (old) document.write('<link rel="stylesheet" href="old.css?v=38">');
 })();
 </script>
 </head>
@@ -35,21 +35,24 @@
   if (typeof globalThis === 'undefined') { window.globalThis = window; }
   var old = !window.Promise || !Promise.prototype['finally'] || !Object.fromEntries || !window.AbortController ||
     !window.Symbol || !window.NodeList || !NodeList.prototype.forEach || !Object.assign || !Array.from;
-  if (old) document.write('<script src="vendor/legacy.js?v=37"><\/script>');
-  var sent = 0, isTv = /[?&]tv/.test(location.search);
+  if (old) document.write('<script src="vendor/legacy.js?v=38"><\/script>');
+  var sent = 0, done = {}, isTv = /[?&]tv/.test(location.search);
   function diag(kind, msg) {
-    if (sent++ > 4) return;
+    var id = kind + '|' + String(msg).slice(0, 200);
+    if (done[id] || sent++ > 9) return; // chaque erreur une seule fois par ouverture
+    done[id] = 1;
     try {
       var x = new XMLHttpRequest();
       x.open('POST', 'https://qsyrrcrknxdkdsxkoooa.supabase.co/rest/v1/meta', true);
       x.setRequestHeader('apikey', 'sb_publishable_whJtaOQEsL6Q1YqsxtLU5w_mLhX3Ocz');
       x.setRequestHeader('Content-Type', 'application/json');
       x.setRequestHeader('Prefer', 'resolution=merge-duplicates');
-      x.send(JSON.stringify({ key: 'diag_' + (isTv ? 'tv_' : 'tel_') + kind + (kind === 'err' ? sent : ''), value: { msg: String(msg).slice(0, 500), ua: navigator.userAgent, old: old, at: new Date().toISOString() } }));
+      x.send(JSON.stringify({ key: 'diag_' + (isTv ? 'tv_' : 'tel_') + kind + (kind === 'ua' ? '' : '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)), value: { msg: String(msg).slice(0, 500), ua: navigator.userAgent, old: old, v: 38, at: new Date().toISOString() } }));
     } catch (e) {}
   }
   window.__diag = diag;
   if (isTv) diag('ua', 'ouverture ; old.css=' + !!window.__oldCss + ' ; grid=' + !!(window.CSS && CSS.supports && CSS.supports('display', 'grid')));
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason; diag('promesse', (r && r.message) || r); });
   window.onerror = function (msg, src, line, col) {
     var where = String(src || '').split('/').pop() + ':' + line + ':' + col;
     diag('err', msg + ' @ ' + where);
@@ -60,13 +63,13 @@
   };
 })();
 </script>
-<script src="vendor/supabase.js?v=37"></script>
+<script src="vendor/supabase.js?v=38"></script>
 <script>if (!window.supabase && window.__diag) window.__diag("nosb", "supabase.js non chargé");</script>
-<script src="vendor/qrcode.js?v=37"></script>
-<script src="geo.js?v=37"></script>
-<script src="questions.js?v=37"></script>
-<script src="engine.js?v=37"></script>
-<script src="geoview.js?v=37"></script>
-<script src="app.js?v=37"></script>
+<script src="vendor/qrcode.js?v=38"></script>
+<script src="geo.js?v=38"></script>
+<script src="questions.js?v=38"></script>
+<script src="engine.js?v=38"></script>
+<script src="geoview.js?v=38"></script>
+<script src="app.js?v=38"></script>
 </body>
 </html>

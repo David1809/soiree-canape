@@ -81,7 +81,8 @@
     boot('Reconnexion…');
     fetchRoom(sess.code).then(function (r) {
       var row = r.data;
-      if (r.error || !row || Date.now() - Date.parse(row.updated_at) > STALE_MS) {
+      if (r.error) return netRetry(function () { resume(sess, fallback); }); // réseau coupé : on garde la session
+      if (!row || Date.now() - Date.parse(row.updated_at) > STALE_MS) {
         lsDel('sc_sess');
         return fallback();
       }
@@ -92,6 +93,18 @@
       }
       start(sess, st);
     });
+  }
+
+  // Réseau absent au démarrage : nouvel essai automatique toutes les 3 s, sans perdre la partie.
+  function netRetry(again) {
+    var done = false;
+    function go() { if (done) return; done = true; again(); }
+    document.body.className = 'phone';
+    C.view = 'retry';
+    app.innerHTML = '<div class="ph"><h1 class="title">Pas de connexion</h1><div class="note">Impossible de joindre la partie pour l\'instant. Nouvel essai automatique…</div><div class="grow"></div>' +
+      '<button class="btn" id="retry">Réessayer</button></div>';
+    on('retry', 'click', go);
+    setTimeout(go, 3000);
   }
 
   function showResumeChoice(sess, st) {
@@ -113,9 +126,11 @@
       // on prévient l'hôte qu'on part, puis retour à l'accueil
       var ch = sb.channel('sc-' + sess.code, { config: { broadcast: { self: false } } });
       ch.subscribe(function (status) {
-        if (status === 'SUBSCRIBED') ch.send({ type: 'broadcast', event: 'p', payload: { t: 'leave', pid: me.pid } });
+        if (status !== 'SUBSCRIBED') return;
+        ch.send({ type: 'broadcast', event: 'p', payload: { t: 'leave', pid: me.pid } });
+        goHome(400);
       });
-      goHome(600);
+      goHome(3000); // réseau lent : on part quand même
     });
   }
 
@@ -182,7 +197,8 @@
   function openJoin(code) {
     boot('Recherche de la partie…');
     fetchRoom(code).then(function (r) {
-      if (r.error || !r.data || Date.now() - Date.parse(r.data.updated_at) > STALE_MS) return showError('Partie « ' + code + ' » introuvable. Vérifie le code.');
+      if (r.error) return netRetry(function () { openJoin(code); });
+      if (!r.data || Date.now() - Date.parse(r.data.updated_at) > STALE_MS) return showError('Partie « ' + code + ' » introuvable. Vérifie le code.');
       start({ code: code, tv: false, engine: false }, r.data.state);
     });
   }
@@ -226,15 +242,29 @@
   }
 
   // ---------- banque, signalements, saison ----------
-  var DATA = { played: {}, reports: {}, season: null, records: {}, words: {}, wordsLoading: {} };
+  var DATA = { played: {}, reports: {}, season: null, records: {}, recordsOk: false, words: {}, wordsLoading: {} };
   var PREFIX = { culture: 'cg', estimation: 'es', bluff: 'bl', ordre: 'or', drapeaux: 'fl', pyramide: 'py', croquis: 'cq',
     imposteur: 'im', rebus: 'rb', petitbac: 'pb', reflexe: 'rx', memoire: 'me', geo: 'geo', chrono: 'ch', bombe: 'bo' };
   // jeux sans vraie banque de questions (générés à la volée) : pas listés dans « Banque de questions »
   var GENERATED = { petitbac: 1, reflexe: 1, memoire: 1, chrono: 1, bombe: 1 };
   var MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
+  // Supabase ne renvoie que 1000 lignes à la fois : on lit page par page.
+  function fetchAll(table, cols, order) {
+    var all = [];
+    function page() {
+      return sb.from(table).select(cols).order(order).range(all.length, all.length + 999).then(function (r) {
+        if (r.error) return { data: null, error: r.error };
+        var d = r.data || [];
+        all = all.concat(d);
+        return d.length ? page() : { data: all, error: null };
+      });
+    }
+    return page();
+  }
   function loadPlayed(cb) {
-    sb.from('played').select('qid').then(function (r) {
+    fetchAll('played', 'qid', 'qid').then(function (r) {
+      if (r.error) { if (cb) cb(); return; } // réseau : on garde ce qu'on sait déjà
       var o = {};
       (r.data || []).forEach(function (x) { o[x.qid] = true; });
       DATA.played = o;
@@ -243,13 +273,16 @@
   }
   function loadRecords() {
     sb.from('meta').select('key, value').like('key', 'record:%').then(function (r) {
+      if (r.error) return;
+      DATA.recordsOk = true;
       var o = {};
       (r.data || []).forEach(function (x) { if (x.value && typeof x.value.ms === 'number') o[String(x.key).slice(7)] = x.value; });
       DATA.records = o;
     });
   }
   function loadReports(cb) {
-    sb.from('reports').select('qid').then(function (r) {
+    fetchAll('reports', 'qid', 'qid').then(function (r) {
+      if (r.error) { if (cb) cb(); return; }
       var o = {};
       (r.data || []).forEach(function (x) { o[x.qid] = true; });
       DATA.reports = o;
@@ -275,7 +308,8 @@
   function loadSeason(cb) {
     sb.from('meta').select('value').eq('key', 'season').maybeSingle().then(function (m) {
       var cfg = (m && m.data && m.data.value) || { dur: '1m' };
-      sb.from('games').select('finished_at, players').then(function (r) {
+      fetchAll('games', 'finished_at, players', 'finished_at').then(function (r) {
+        if (r.error || (m && m.error)) { if (cb) cb(); return; }
         var from = seasonStart(cfg).getTime(), rows = {};
         (r.data || []).forEach(function (g) {
           if (Date.parse(g.finished_at) < from) return;
@@ -301,6 +335,8 @@
     var persistT = null;
     loadPlayed(); loadReports(); loadRecords();
     setInterval(function () { if (C.S && C.S.phase === 'lobby') { loadPlayed(); loadReports(); loadRecords(); } }, 30000);
+    // signe de vie : permet aux téléphones de voir que l'hôte a disparu
+    setInterval(function () { if (C.S && C.S.phase !== 'closed') chSend('hb', {}); }, 10000);
     return new SCEngine.Engine({
       code: code, hasTv: hasTv, state: state, bank: QUESTIONS,
       broadcast: function (view, rem) {
@@ -329,7 +365,8 @@
       loadWords: function (l) {
         if (DATA.words[l] || DATA.wordsLoading[l] || !window.fetch) return;
         DATA.wordsLoading[l] = 1;
-        fetch('words/' + l + '.txt?v=' + APP_VERSION.slice(1)).then(function (r) { return r.text(); }).then(function (t) {
+        fetch('words/' + l + '.txt?v=' + APP_VERSION.slice(1)).then(function (r) { if (!r.ok) throw new Error('dico'); return r.text(); }).then(function (t) {
+          if (!/^[a-z]+\r?\n/.test(t)) throw new Error('dico'); // page d'erreur à la place du dictionnaire
           var set = Object.create(null);
           t.split('\n').forEach(function (w) { if (w) set[w] = 1; });
           DATA.words[l] = set;
@@ -337,6 +374,8 @@
       },
       // true / false une fois le dictionnaire de la lettre chargé ; null avant (on accepte alors le mot)
       checkWord: function (l, w) { var set = DATA.words[l]; return set ? set[w] === 1 : null; },
+      recordsReady: function () { return DATA.recordsOk; },
+      onError: function (e) { if (window.__diag) window.__diag('moteur', (e && e.message) + ' ' + String((e && e.stack) || '').split('\n')[1]); },
       getRecord: function (g) { return DATA.records[g] || null; },
       setRecord: function (g, rec) {
         DATA.records[g] = rec;
@@ -353,7 +392,10 @@
     var ch = sb.channel('sc-' + C.code, { config: { broadcast: { self: false } } });
     C.ch = ch;
     if (C.engine) ch.on('broadcast', { event: 'p' }, function (m) { C.engine.handle(m.payload); });
-    else ch.on('broadcast', { event: 's' }, function (m) { onState(m.payload); });
+    else {
+      ch.on('broadcast', { event: 's' }, function (m) { onState(m.payload); });
+      ch.on('broadcast', { event: 'hb' }, function () { C.rxAt = Date.now(); });
+    }
     ch.on('broadcast', { event: 'd' }, function (m) { onDraw(m.payload, false); });
     ch.on('broadcast', { event: 'dfull' }, function (m) { onDraw(m.payload, true); });
     ch.subscribe(function (status) {
@@ -393,7 +435,7 @@
       if (C.gotFresh) { clearInterval(C.helloTimer); return; }
       send({ t: 'hello' });
       if (++C.silent >= 3) {
-        netEl.innerHTML = 'L\'hôte de la partie ne répond pas. <button type="button" data-quit class="netbtn">Quitter</button>';
+        netEl.innerHTML = 'L\'appareil qui héberge la partie ne répond pas : rallume-le ou rouvre le jeu dessus. <button type="button" data-quit class="netbtn">Quitter</button>';
         netEl.hidden = false;
       }
     }, 3000);
@@ -408,6 +450,8 @@
 
   setInterval(function () {
     if (C.code && C.S && !C.tv && findP(me.pid) && C.S.phase !== 'closed') send({ t: 'ping' });
+    // plus rien reçu de l'hôte depuis 25 s : on l'appelle, puis on prévient le joueur
+    if (C.code && C.S && !C.engine && C.ready && C.gotFresh && C.S.phase !== 'closed' && document.visibilityState === 'visible' && Date.now() - (C.rxAt || 0) > 25000) hello();
   }, 8000);
 
   function keepAwake() {
@@ -430,9 +474,10 @@
     sfxState(prevS, S);
     C.endAt = Date.now() + (p.rem || 0);
     C.gotFresh = true;
+    C.rxAt = Date.now();
     C.silent = 0;
     if (C.ready) netEl.hidden = true;
-    if (S.round !== C.myRound) { C.myRound = S.round; C.myAns = null; C.myVote = null; C.lieSent = false; C.rejN = 0; C.ordre = null; C.pick = null; C.dragging = false; }
+    if (S.round !== C.myRound) { C.myRound = S.round; C.myAns = null; C.myVote = null; C.lieSent = false; C.rejN = 0; C.ownN = 0; C.ownOpt = null; C.ordre = null; C.pick = null; C.dragging = false; }
     if (S.phase === 'closed' && !C.engine) return showClosed(S.closedBy);
     render();
   }
@@ -583,6 +628,7 @@
     if (C.view === key) return false;
     if ((C.geoLocked || C.geoFs) && key.indexOf('geo|') !== 0) geoUnlock();
     C.view = key;
+    document.body.classList.remove('rxon');
     app.innerHTML = html;
     window.scrollTo(0, 0);
     tickTimers();
@@ -665,11 +711,11 @@
     if (S.phase === 'final') return phoneFinal();
   }
 
-  function topbar() {
+  function topbar(noQuit) {
     var p = findP(me.pid);
     if (!p) return '';
     return '<div class="topbar">' + av(p, 40) + '<span class="name">' + esc(p.name) + '</span><span class="pts">' + p.score + ' pts</span>' +
-      '<button type="button" class="qx" data-quit aria-label="Quitter la partie"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+      (noQuit ? '</div>' : '<button type="button" class="qx" data-quit aria-label="Quitter la partie"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>');
   }
 
   function takenColors() {
@@ -684,7 +730,8 @@
       C.pick = (me.color != null && taken[me.color] === undefined) ? me.color : null;
       for (var c = 0; C.pick == null && c < COLORS.length; c++) if (taken[c] === undefined) C.pick = c;
     }
-    var full = C.S.players.length >= 8 && !findP(me.pid);
+    var idle = C.S.phase === 'lobby' || C.S.phase === 'final';
+    var full = C.S.players.filter(function (p) { return !(idle && p.off); }).length >= 8 && !findP(me.pid);
     var fresh = setView('join', '<div class="ph">' +
       '<div><h1 class="title">Dé-lire</h1><div class="muted">Partie <b>' + esc(C.code) + '</b></div></div>' +
       '<div class="stack"><label class="label" for="nm">Ton prénom</label><input id="nm" class="input" maxlength="14" autocomplete="off" value="' + esc(me.name) + '"></div>' +
@@ -737,7 +784,7 @@
       C.engine.close(me.name);
       return goHome(500);
     }
-    if (inGame && !window.confirm('Quitter la partie en cours ? Tes points seront perdus.')) return;
+    if (inGame && !window.confirm((S.captain === me.pid && S.players.length > 1 ? 'La partie continue sans toi, un autre joueur devient capitaine. ' : '') + 'Quitter la partie en cours ? Tes points seront perdus.')) return;
     send({ t: 'leave' });
     goHome(900); // laisse le temps au message de partir avant de quitter la page
   }
@@ -757,6 +804,19 @@
     return note + '<button class="btn" id="start"' + (ok.length ? '' : ' disabled') + '>Lancer la partie</button>';
   }
 
+  // Bouton « retirer » du capitaine : au salon pour tous, en partie pour les absents seulement.
+  function kickBtn(p) {
+    var S = C.S;
+    if (S.captain !== me.pid || p.pid === me.pid || (S.phase !== 'lobby' && !p.off)) return '';
+    return '<button type="button" class="kick" data-kick="' + esc(p.pid) + '" aria-label="Retirer ' + esc(p.name) + '">✕</button>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-kick]') : null;
+    if (!b || !C.S) return;
+    var p = findP(b.getAttribute('data-kick'));
+    if (p && window.confirm('Retirer ' + p.name + ' de la partie ?')) send({ t: 'cmd', cmd: 'kick', who: p.pid });
+  });
+
   function phoneLobby() {
     var S = C.S, cap = S.captain === me.pid, st = S.settings;
     var key = 'lobby|' + JSON.stringify([S.players, S.captain, st, !!S.preparing]);
@@ -765,7 +825,8 @@
       var tag = p.pid === S.captain ? 'capitaine' : (p.pid === me.pid ? 'toi' : '');
       if (p.pid === S.captain && p.pid === me.pid) tag = 'toi · capitaine';
       if (tf) tag = 'Équipe ' + 'AB'.charAt(tf[p.pid]) + (tag ? ' · ' + tag : '');
-      return '<div class="pchip">' + av(p, 32) + '<span class="n">' + esc(p.name) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</span></div>';
+      if (p.off) tag = 'absent' + (tag ? ' · ' + tag : '');
+      return '<div class="pchip' + (p.off ? ' away' : '') + '">' + av(p, 32) + '<span class="n">' + esc(p.name) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</span>' + kickBtn(p) + '</div>';
     }).join('');
     var qr = '';
     if (!S.hasTv && C.engine) {
@@ -1090,6 +1151,7 @@
       if (!done) {
         body = '<div class="stack"><input id="num" class="input big" inputmode="decimal" autocomplete="off" placeholder="Ta réponse">' +
           (cur.u ? '<div class="muted" style="text-align:center">en ' + esc(cur.u) + '</div>' : '') +
+          (/°/.test(cur.u || '') ? '<button type="button" class="btn ghost small" id="neg">Mettre ou enlever le signe −</button>' : '') +
           '<button class="btn" id="send">Valider</button></div>';
       } else {
         body = '<div class="card" style="text-align:center"><div class="label">Ta réponse</div><div class="display" style="font-size:34px;margin-top:6px">' +
@@ -1126,13 +1188,14 @@
       render();
     });
     function submit() {
-      var raw = $('num').value.replace(/\s/g, '').replace(',', '.');
-      var v = parseFloat(raw);
+      var v = SCEngine.parseNum($('num').value);
       if (!isFinite(v)) { $('num').focus(); return; }
       C.myAns = v;
       send({ t: 'answer', round: S.round, val: v });
       render();
     }
+    // le clavier numérique de l'iPhone n'a pas de touche « moins »
+    on('neg', 'click', function () { var i = $('num'), t = i.value; i.value = /^\s*[-−]/.test(t) ? t.replace(/^\s*[-−]\s*/, '') : '-' + t; i.focus(); });
     on('send', 'click', submit);
     on('num', 'keydown', function (e) { if (e.key === 'Enter') submit(); });
     function sendLie() {
@@ -1229,11 +1292,13 @@
 
   function phoneVote() {
     var S = C.S, ans = answeredSet();
+    var rej = (S.reject || {})[me.pid];
+    if (rej && rej.why === 'own' && rej.n !== C.ownN) { C.ownN = rej.n; C.ownOpt = rej.opt; C.myVote = null; }
     var voted = C.myVote != null || ans[me.pid];
-    var mine = C.myAns ? String(C.myAns) : null;
-    var key = 'v|' + S.round + '|' + (voted ? 1 : 0);
+    var mine = C.myAns ? SCEngine.tidy(C.myAns) : null; // même présentation que la liste des réponses
+    var key = 'v|' + S.round + '|' + (voted ? 1 : 0) + '|' + C.ownN;
     var opts = (S.options || []).map(function (o, i) {
-      var own = mine && o.text === mine;
+      var own = C.ownOpt === o.id || (mine && o.text === mine);
       var cls = 'choice' + (voted ? (C.myVote === o.id ? ' sel' : ' dim') : '') + (own ? ' own' : '');
       return '<button type="button" class="' + cls + '" data-o="' + o.id + '"' + (voted || own ? ' disabled' : '') + '><span class="letter">' + LETTERS2[i] + '</span><span class="grow">' + esc(o.text) + '</span>' +
         (own ? '<span class="tag">ton mensonge</span>' : '') + '</button>';
@@ -1273,7 +1338,7 @@
     return '<div class="plist">' + ranked().map(function (p, i) {
       var g = withGain && res[p.pid] && res[p.pid].pts ? '<span class="g">+' + res[p.pid].pts + '</span>' : '';
       return '<div class="prow"><span class="muted" style="width:22px;font-weight:700">' + (i + 1) + '</span>' + av(p, 36) +
-        '<span class="n">' + esc(p.name) + (p.pid === me.pid ? ' <span class="muted" style="font-size:14px">(toi)</span>' : '') + '</span>' + g + '<span class="r">' + p.score + '</span></div>';
+        '<span class="n">' + esc(p.name) + (p.pid === me.pid ? ' <span class="muted" style="font-size:14px">(toi)</span>' : '') + (p.off ? ' <span class="muted" style="font-size:13px">absent</span>' : '') + '</span>' + g + '<span class="r">' + p.score + '</span>' + kickBtn(p) + '</div>';
     }).join('') + '</div>';
   }
 
@@ -1355,7 +1420,7 @@
       '<button class="btn" id="next">' + (last ? 'Voir le classement final' : 'Épreuve suivante') + '</button>' :
       '<div class="note">' + esc(capName()) + ' passe à la suite</div>';
     var reported = DATA.reports[cur.id];
-    if (!setView('rev|' + S.round, '<div class="ph">' + topbar() + verdict + extra + infoBlock(cur, false) + teamLine() + rankingRows(true) + '<div class="grow"></div>' + ctrl +
+    if (!setView('rev|' + S.round + '|' + S.captain + '|' + S.players.map(function (p) { return p.pid + (p.off ? '-' : '+'); }).join(), '<div class="ph">' + topbar() + verdict + extra + infoBlock(cur, false) + teamLine() + rankingRows(true) + '<div class="grow"></div>' + ctrl +
       '<button class="linkbtn small" id="report"' + (reported ? ' disabled' : '') + '>' + (reported ? 'Question signalée ✓' : 'Signaler cette question') + '</button></div>')) return;
     on('next', 'click', function () { send({ t: 'cmd', cmd: 'next' }); });
     on('report', 'click', function () {
@@ -1379,7 +1444,7 @@
       head = win < 0 ? 'Égalité parfaite !' : (myP && myP.team === win ? 'Ton équipe gagne !' : 'Ton équipe a perdu');
     } else head = pos === 1 ? 'Tu gagnes !' : 'Tu termines ' + ord(pos);
     var titles = mine.length ? '<div class="titles">' + mine.map(function (t) { return '<div class="ttl"><b>' + esc(t.name) + '</b><span>' + esc(t.why) + '</span></div>'; }).join('') + '</div>' : '';
-    if (!setView('fin|' + JSON.stringify(S.players), '<div class="ph"><div class="verdict ' + ((teams ? head.indexOf('gagne') > 0 : pos === 1) ? 'ok' : 'ko') + '"><span>Partie terminée</span><span class="big">' +
+    if (!setView('fin|' + S.captain + JSON.stringify(S.players), '<div class="ph"><div class="verdict ' + ((teams ? head.indexOf('gagne') > 0 : pos === 1) ? 'ok' : 'ko') + '"><span>Partie terminée</span><span class="big">' +
       head + '</span></div>' + titles + teamLine() + rankingRows(false) + '<div class="grow"></div>' + ctrl +
       '<button class="linkbtn" id="quit">Quitter la partie</button></div>')) return;
     on('again', 'click', function () { send({ t: 'cmd', cmd: 'rematch' }); });
@@ -1441,7 +1506,7 @@
   function phoneCroquis() {
     var S = C.S, cur = S.cur, drawer = findP(cur.drawer), isDrawer = cur.drawer === me.pid;
     var found = (cur.found || []).some(function (f) { return f.pid === me.pid; });
-    resetDraw(S.round);
+    resetDraw(rkey(S));
     var key = 'cq|' + S.round + '|' + (isDrawer ? 'd' : found ? 'f' : 'g');
     var body;
     if (isDrawer) {
@@ -1454,7 +1519,7 @@
       body = '<div class="drawhead">' + (drawer ? av(drawer, 26) : '') + ' <b>' + esc(drawer ? drawer.name : '?') + '</b> <span class="muted">dessine…</span></div>' +
         '<div class="board"><canvas id="cv"></canvas></div>' +
         (found ? '<div class="verdict ok" style="padding:12px"><span class="big" style="font-size:24px">Trouvé ! Bravo</span></div>' :
-          '<div class="guessrow"><input id="gs" class="input" maxlength="30" autocomplete="off" placeholder="Ta proposition"><button class="btn" id="gsend" style="width:auto">OK</button></div>') +
+          '<form class="guessrow" id="gf" action="#"><input id="gs" class="input" enterkeyhint="send" maxlength="30" autocomplete="off" placeholder="Ta proposition"><button type="submit" class="btn" id="gsend" style="width:auto">OK</button></form>') +
         '<div class="note" id="stat"></div>';
     }
     var fresh = setView(key, '<div class="ph">' + topbar() + headRow('Croquis') + body + '</div>');
@@ -1485,12 +1550,11 @@
       var go = function () {
         var v = $('gs').value.replace(/\s+/g, ' ').trim();
         if (!v) return;
-        send({ t: 'guess', round: S.round, text: v });
         $('gs').value = '';
         $('gs').focus();
+        send({ t: 'guess', round: S.round, text: v });
       };
-      on('gsend', 'click', go);
-      on('gs', 'keydown', function (e) { if (e.key === 'Enter') go(); });
+      on('gf', 'submit', function (e) { e.preventDefault(); go(); });
     }
   }
 
@@ -1500,6 +1564,7 @@
     var S = C.S, res = S.result || {};
     if (cur.g === 'imposteur') {
       var imp = findP(cur.imp), pair = qOf(cur).a || ['?', '?'];
+      if (cur.gone) return ['<div class="verdict ko"><span class="big" style="font-size:26px">L\'imposteur a quitté la partie</span><span>Épreuve annulée</span></div>'];
       var head = r.role === 'imp' ? (cur.caught ? 'Démasqué !' : 'Pas vu, pas pris !') : (cur.caught ? 'Imposteur démasqué !' : 'L\'imposteur s\'en sort');
       return ['<div class="verdict ' + (r.pts ? 'ok' : 'ko') + '"><span class="big" style="font-size:26px">' + head + '</span>' +
         '<span>' + (r.role === 'imp' ? 'C\'était toi, l\'imposteur' : 'L\'imposteur : <b>' + esc(imp ? imp.name : '?') + '</b>') + '</span>' + plus(r.pts) +
@@ -1600,12 +1665,13 @@
   // ---------- Rébus emoji ----------
   function phoneRebus() {
     var S = C.S, cur = S.cur;
+    resetDraw(rkey(S)); // efface aussi « Presque ! » de la fois d'avant
     var found = (cur.found || []).some(function (f) { return f.pid === me.pid; });
     var key = 'rb|' + S.round + '|' + (found ? 1 : 0);
     var fresh = setView(key, '<div class="ph">' + topbar() + headRow('Rébus emoji') +
       '<div class="rebus"><span class="cat">' + esc(cur.cat || '') + '</span><span class="emo">' + esc(cur.e || '') + '</span></div>' +
       (found ? '<div class="verdict ok" style="padding:12px"><span class="big" style="font-size:24px">Trouvé ! Bravo</span></div>' :
-        '<div class="guessrow"><input id="gs" class="input" maxlength="40" autocomplete="off" placeholder="Ta réponse"><button class="btn" id="gsend" style="width:auto">OK</button></div>') +
+        '<form class="guessrow" id="gf" action="#"><input id="gs" class="input" enterkeyhint="send" maxlength="40" autocomplete="off" placeholder="Ta réponse"><button type="submit" class="btn" id="gsend" style="width:auto">OK</button></form>') +
       '<div class="grow"></div><div class="note" id="stat"></div></div>');
     var nf = (cur.found || []).length, fb = (S.fb || {})[me.pid], msg = nf + '/' + S.players.length + ' ont trouvé';
     if (!found && fb && fb.n !== C.fbN) { C.fbN = fb.n; C.fbMsg = fb.res === 'near' ? 'Presque ! Essaie encore' : 'Non… essaie encore'; }
@@ -1616,12 +1682,11 @@
     var go = function () {
       var v = $('gs').value.replace(/\s+/g, ' ').trim();
       if (!v) return;
-      send({ t: 'guess', round: S.round, text: v });
       $('gs').value = '';
       $('gs').focus();
+      send({ t: 'guess', round: S.round, text: v });
     };
-    on('gsend', 'click', go);
-    on('gs', 'keydown', function (e) { if (e.key === 'Enter') go(); });
+    on('gf', 'submit', function (e) { e.preventDefault(); go(); });
   }
 
   // ---------- Petit Bac ----------
@@ -1640,23 +1705,25 @@
       $('stat').textContent = done ? 'Grille envoyée · ' + (S.answered || []).length + '/' + S.players.length + ' ont fini' : 'Un mot par catégorie, qui commence par ' + cur.l;
       fit();
       if (!fresh || done) return;
-      var t = null;
+      var t = null, tEnd = null, rk0 = rkey(S);
       var push = function (fin) {
+        if (!C.bac || C.bac.round !== rk0) return;
         send({ t: 'answer', round: S.round, val: { w: C.bac.w.slice(), done: !!fin } });
       };
       on('bacf', 'input', function (e) {
         var i = e.target.getAttribute && e.target.getAttribute('data-i');
         if (i == null) return;
         C.bac.w[Number(i)] = e.target.value;
-        clearTimeout(t);
-        t = setTimeout(function () { push(false); }, 500);
+        // un envoi toutes les 2,5 s au plus, et un dernier juste avant la fin du chrono
+        if (!t) t = setTimeout(function () { t = null; push(false); }, 2500);
+        if (!tEnd) tEnd = setTimeout(function () { if (!C.bac.done) push(false); }, Math.max(0, C.endAt - Date.now() - 600));
       });
       on('bacf', 'keydown', function (e) {
         if (e.key !== 'Enter') return;
         var i = Number(e.target.getAttribute('data-i')), nx = document.querySelector('#bacf input[data-i="' + (i + 1) + '"]');
         if (nx) nx.focus(); else e.target.blur();
       });
-      on('bdone', 'click', function () { clearTimeout(t); C.bac.done = true; push(true); render(); });
+      on('bdone', 'click', function () { clearTimeout(t); clearTimeout(tEnd); C.bac.done = true; push(true); render(); });
       return;
     }
     // vérification croisée
@@ -1699,7 +1766,7 @@
         if (!C.rx || C.rx.round !== rkey(S) || C.rx.state !== 'wait') return;
         C.rx.state = 'go';
         var pad = $('rxpad');
-        if (pad) { pad.className = 'rxpad go'; pad.innerHTML = '<b>TAPE !</b>'; }
+        if (pad) { pad.className = 'rxpad go'; pad.innerHTML = '<b>TAPE !</b>'; document.body.classList.add('rxon'); }
         C.rx.go = nowMs();
         sfx('go');
       }, cur.wait);
@@ -1708,22 +1775,27 @@
     var key = 'rx|' + S.round + '|' + (rx.sent != null ? 1 : 0);
     var inner = rx.sent != null ? (rx.sent < 0 ? '<b>Trop tôt !</b><span>Faux départ</span>' : '<b>' + Math.round(rx.sent) + ' ms</b><span>Envoyé</span>') :
       rx.state === 'go' ? '<b>TAPE !</b>' : '<b>Attends…</b><span>Tape dès que l\'écran devient rouge</span>';
-    var fresh = setView(key, '<div class="ph">' + topbar() + headRow('Réflexe') +
+    var fresh = setView(key, '<div class="ph rx">' + topbar(true) + headRow('Réflexe') +
       '<button type="button" id="rxpad" class="rxpad' + (rx.sent != null ? ' sent' : rx.state === 'go' ? ' go' : '') + '">' + inner + '</button>' +
       '<div class="note" id="stat"></div></div>');
     $('stat').textContent = (S.answered || []).length + '/' + S.players.length + ' ont tapé';
     fit();
-    if (!fresh || rx.sent != null) return;
-    $('rxpad').addEventListener('pointerdown', function (e) {
-      e.preventDefault();
-      if (C.rx.sent != null) return;
-      var v = C.rx.state === 'go' ? nowMs() - C.rx.go : -1;
-      C.rx.sent = v;
-      clearTimeout(C.rxT);
-      send({ t: 'answer', round: S.round, val: v < 0 ? 0 : Math.round(v) });
-      render();
-    });
+    if (rx.sent == null && rx.state === 'go') document.body.classList.add('rxon');
   }
+  // Tout l'écran réagit, pas seulement le pavé (un pouce sur le bord ou en bas était ignoré).
+  document.addEventListener('pointerdown', function (e) {
+    var S = C.S, rx = C.rx;
+    if (C.tv || C.view.indexOf('rx|') !== 0 || !S || S.phase !== 'question' || !S.cur || S.cur.g !== 'reflexe') return;
+    if (!rx || rx.round !== rkey(S) || rx.sent != null) return;
+    if (e.target.closest && e.target.closest('#net')) return;
+    e.preventDefault();
+    var v = rx.state === 'go' ? nowMs() - rx.go : -1;
+    rx.sent = v;
+    clearTimeout(C.rxT);
+    document.body.classList.remove('rxon');
+    send({ t: 'answer', round: S.round, val: v < 0 ? 0 : Math.round(v) });
+    render();
+  });
 
   // ---------- Mémoire flash ----------
   function phoneMemo() {
@@ -2004,13 +2076,21 @@
     '<circle cx="36" cy="48" r="7" fill="#fff" opacity=".35"/></svg>';
   function phoneBombe() {
     var S = C.S, cur = S.cur, mine = cur.holder === me.pid, rej = (S.reject || {})[me.pid];
-    var key = 'bo|' + S.round + '|' + (mine ? 1 : 0) + '|' + (mine && rej ? rej.n : 0);
+    var key = 'bo|' + S.round + '|' + (mine ? 1 : 0) + '|' + (mine ? cur.passes || 0 : 0);
     var body = mine
-      ? '<div class="bomb hot">' + BOMB_SVG + '</div><div class="stack"><input id="bw" class="input big" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="' + esc(cur.letter) + '…">' +
-        '<div class="note bombrej">' + (rej ? 'Refusé' : '&nbsp;') + '</div><button class="btn" id="bsend">Valider</button></div>'
+      ? '<div class="bomb hot">' + BOMB_SVG + '</div><form class="stack" id="bf" action="#"><input id="bw" class="input big" enterkeyhint="send" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="' + esc(cur.letter) + '…">' +
+        '<div class="note bombrej">' + '&nbsp;</div><button type="submit" class="btn" id="bsend">Valider</button></form>'
       : '<div class="bomb">' + BOMB_SVG + '</div><div class="note" style="text-align:center">La bombe circule… ne la garde pas !</div>';
     var fresh = setView(key, '<div class="ph">' + topbar() + '<div class="bombhead"><span>Un mot qui commence par</span><b>' + esc(cur.letter) + '</b></div>' + body + '<div class="grow"></div></div>');
     fit();
+    // refus : on garde le champ (et donc le clavier ouvert), on prévient et on sélectionne le mot
+    if (mine && fresh) C.bombN = rej ? rej.n : 0;
+    else if (mine && rej && rej.n !== C.bombN) {
+      C.bombN = rej.n;
+      document.querySelector('.bombrej').textContent = 'Refusé';
+      $('bsend').disabled = false;
+      try { $('bw').select(); } catch (e) {}
+    }
     if (!fresh || !mine) return;
     function go() {
       var v = $('bw').value.replace(/^\s+|\s+$/g, '');
@@ -2019,8 +2099,9 @@
       setTimeout(function () { var b = $('bsend'); if (b) b.disabled = false; }, 2500);
       send({ t: 'answer', round: S.round, val: v });
     }
-    on('bsend', 'click', go);
-    on('bw', 'keydown', function (e) { if (e.key === 'Enter') go(); });
+    // formulaire : la touche Entrée / Envoyer de l'iPhone valide vraiment
+    on('bf', 'submit', function (e) { e.preventDefault(); if (!$('bsend').disabled) go(); });
+    on('bw', 'input', function () { document.querySelector('.bombrej').innerHTML = '&nbsp;'; });
     setTimeout(function () { var i = $('bw'); if (i) i.focus(); }, 60);
   }
   function tvBombe() {
@@ -2061,6 +2142,7 @@
 
   // ---------- dessin partagé ----------
   var PEN_COLORS = ['#14121F', '#E5484D', '#2F7BFF', '#22A06B'];
+  var PEN_MS = 150; // un envoi du dessin toutes les 150 ms au plus (limite Supabase : 100 messages/s)
   var PEN_W = [0.009, 0.024];
   C.pen = { c: 0, w: 0 };
   C.draw = { round: -1, strokes: {}, order: [] };
@@ -2074,7 +2156,7 @@
 
   function onDraw(p, full) {
     if (!p || !C.S || p.r !== C.S.round) return;
-    resetDraw(p.r);
+    resetDraw(rkey(C.S)); // le numéro de manche seul se répète d'une partie à l'autre
     if (C.S.cur && C.S.cur.drawer === me.pid && !C.tv) return; // c'est moi qui dessine
     if (full) {
       C.draw.strokes = {}; C.draw.order = [];
@@ -2159,7 +2241,7 @@
       C.draw.strokes[id] = cur.st; C.draw.order.push(id);
       pending[id] = { id: id, c: cur.st.c, w: cur.st.w, p: [p[0], p[1]] };
       paintStroke(cur.st, 0);
-      if (!flushT) flushT = setTimeout(flush, 80);
+      if (!flushT) flushT = setTimeout(flush, PEN_MS);
     });
     cv.addEventListener('pointermove', function (e) {
       if (!cur) return;
@@ -2168,16 +2250,17 @@
       var seg = pending[cur.id] || (pending[cur.id] = { id: cur.id, c: st.c, w: st.w, p: [] });
       seg.p.push(p[0], p[1]);
       paintStroke(st, st.p.length - 4);
-      if (!flushT) flushT = setTimeout(flush, 80);
+      if (!flushT) flushT = setTimeout(flush, PEN_MS);
     });
-    function up() { if (!cur) return; cur = null; flush(); sendFull(); }
+    // fin de trait : le morceau suffit ; le dessin complet part toutes les 4 s (rattrapage des messages perdus)
+    function up() { if (!cur) return; cur = null; if (!flushT) flushT = setTimeout(flush, PEN_MS); }
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
     clearInterval(C.fullT);
     C.fullT = setInterval(function () {
       if (!C.S || C.S.phase !== 'question' || !C.S.cur || C.S.cur.drawer !== me.pid) { clearInterval(C.fullT); return; }
       sendFull();
-    }, 2500);
+    }, 4000);
   }
 
   // ================= TÉLÉ =================
@@ -2297,7 +2380,7 @@
 
   function tvCroquis() {
     var S = C.S, cur = S.cur, dr = findP(cur.drawer);
-    resetDraw(S.round);
+    resetDraw(rkey(S));
     var fresh = setView('tcq|' + S.round, '<div class="tvw"><div class="split"><div class="board tvboard"><canvas id="cv"></canvas></div>' +
       '<div class="side" id="cqside"></div></div></div>');
     var found = {};
@@ -2446,7 +2529,7 @@
     if (cur.g === 'imposteur') {
       var imp = findP(cur.imp), pair = qOf(cur).a || ['?', '?'];
       return '<div class="imprev"><div class="impw"><span>Le mot des autres</span><b>' + esc(pair[cur.ci]) + '</b></div><div class="impw imp"><span>Le mot de l\'imposteur</span><b>' + esc(pair[1 - cur.ci]) + '</b></div></div>' +
-        '<div class="bigres ' + (cur.caught ? 'good' : '') + '">' + (imp ? avR(imp, 3) + ' ' : '') + esc(imp ? imp.name : '?') + (cur.caught ? ' est démasqué !' : ' s\'en sort !') + '</div>' +
+        '<div class="bigres ' + (cur.caught ? 'good' : '') + '">' + (imp ? avR(imp, 3) + ' ' : '') + esc(imp ? imp.name : cur.gone ? 'L\'imposteur' : '?') + (cur.gone ? ' a quitté la partie : épreuve annulée' : cur.caught ? ' est démasqué !' : ' s\'en sort !') + '</div>' +
         rows(S.players, function (r) { var v = r.vote ? findP(r.vote) : null; return '<span class="d">' + (v ? 'vote ' + esc(v.name) : 'pas de vote') + '</span>'; });
     }
     if (cur.g === 'rebus') {
@@ -2584,17 +2667,17 @@
     if (nb != null) {
       body = nb;
       var head = cur.g === 'geo' ? '<div class="geoq tv"><b style="font-size:2.6rem">' + esc(cur.q) + '</b></div>' : '';
-      setView('trev|' + S.round, '<div class="tvw"><div class="split"><div style="flex:1;display:flex;flex-direction:column;gap:1.6rem;min-width:0">' + tvBar(false) + head + body +
+      setView('trev|' + S.round + '|' + S.captain, '<div class="tvw"><div class="split"><div style="flex:1;display:flex;flex-direction:column;gap:1.6rem;min-width:0">' + tvBar(false) + head + body +
         '<div class="foot muted">' + esc(capName()) + ' lance ' + next + ' depuis son téléphone</div></div>' + tvSide() + '</div></div>');
       return;
     }
     if (cur.g === 'pyramide' || cur.g === 'croquis') {
-      setView('trev|' + S.round, '<div class="tvw"><div class="split"><div style="flex:1;display:flex;flex-direction:column;gap:1.6rem;min-width:0">' + tvBar(false) + body +
+      setView('trev|' + S.round + '|' + S.captain, '<div class="tvw"><div class="split"><div style="flex:1;display:flex;flex-direction:column;gap:1.6rem;min-width:0">' + tvBar(false) + body +
         '<div class="foot muted">' + esc(capName()) + ' lance ' + next + ' depuis son téléphone</div></div>' + tvSide() + '</div></div>');
       if (cur.g === 'croquis') setupCanvas($('cv'));
       return;
     }
-    setView('trev|' + S.round, '<div class="tvw"><div class="split"><div style="flex:1;display:flex;flex-direction:column;gap:1.6rem;min-width:0">' + tvBar(false) +
+    setView('trev|' + S.round + '|' + S.captain, '<div class="tvw"><div class="split"><div style="flex:1;display:flex;flex-direction:column;gap:1.6rem;min-width:0">' + tvBar(false) +
       '<h1 class="q" style="font-size:2.4rem">' + esc(cur.q) + '</h1>' + body +
       '<div class="foot muted">' + esc(capName()) + ' lance ' + next + ' depuis son téléphone</div></div>' + tvSide(infoBlock(cur, true)) + '</div></div>');
   }
@@ -2616,7 +2699,7 @@
     var t = teamTotals(), title = 'Classement final';
     if (t) title = t[0].pts === t[1].pts ? 'Égalité entre les équipes !' : 'Victoire de l\'équipe ' + (t[0].pts > t[1].pts ? 'A' : 'B') + ' !';
     var champ = DATA.season && DATA.season.rows.length ? DATA.season.label + ' · en tête : ' + DATA.season.rows[0].name + ' (' + DATA.season.rows[0].wins + ' victoire' + (DATA.season.rows[0].wins > 1 ? 's' : '') + ')' : '';
-    setView('tfin|' + JSON.stringify(S.players) + '|' + (DATA.season ? DATA.season.stamp : ''), '<div class="tvw"><h1 class="display" style="margin:0;font-size:' + (n > 5 ? '2.6rem' : '3.4rem') + ';text-align:center">' + esc(title) + '</h1>' +
+    setView('tfin|' + S.captain + JSON.stringify(S.players) + '|' + (DATA.season ? DATA.season.stamp : ''), '<div class="tvw"><h1 class="display" style="margin:0;font-size:' + (n > 5 ? '2.6rem' : '3.4rem') + ';text-align:center">' + esc(title) + '</h1>' +
       (t ? '<div style="display:flex;gap:1rem;justify-content:center">' + t.map(function (x, i) { return '<div class="tteam t' + i + '"><span>Équipe ' + 'AB'.charAt(i) + ' · ' + esc(x.names.join(', ')) + '</span><b>' + x.pts + '</b></div>'; }).join('') + '</div>' : '') +
       '<div class="podium' + (n > 5 ? ' many' : '') + '">' + html + '</div><div class="muted" style="text-align:center;font-size:1.3rem">' + (champ ? esc(champ) + ' — ' : '') + esc(capName()) + ' choisit : revanche ou retour au salon</div></div>' +
       '<div class="confetti">' + conf + '</div>');

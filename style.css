@@ -110,6 +110,8 @@ button { cursor: pointer; }
 .pgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .pchip { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 14px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); min-width: 0; }
 .pchip .n { flex: 1; min-width: 0; font-weight: 800; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; flex-direction: column; line-height: 1.2; }
+.pchip.away { opacity: .6; }
+.kick { flex: none; width: 32px; height: 32px; border: 2px solid var(--ink); border-radius: 9px; background: var(--paper2); color: var(--ink); font-weight: 800; font-size: 14px; padding: 0; }
 .pchip .tag { font-size: 11px; font-weight: 700; color: var(--muted); }
 .setrow { display: flex; align-items: center; gap: 12px; }
 .setrow .label { width: 72px; flex: none; }
@@ -415,6 +417,8 @@ body.tv { overflow: hidden; background-size: 2rem 2rem; }
 .rxpad span { font-weight: 700; color: var(--muted); padding: 0 16px; }
 .rxpad.go { background: var(--red); color: #fff; }
 .rxpad.sent { background: var(--paper); }
+.ph.rx { touch-action: none; -webkit-user-select: none; user-select: none; }
+body.rxon { background-color: var(--red); background-image: none; touch-action: none; }
 .tvw .rxtv { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; border: 4px solid var(--ink); border-radius: 2rem; background: var(--paper2); box-shadow: 0.6rem 0.6rem 0 var(--ink); }
 .tvw .rxtv b { font-family: var(--display); font-size: 6rem; }
 .tvw .rxtv span { font-size: 1.8rem; font-weight: 700; color: var(--muted); }

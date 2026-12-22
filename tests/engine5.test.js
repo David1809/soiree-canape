@@ -5,14 +5,17 @@ const mk=()=>new E.Engine({noHeartbeat:true,code:'ABCD',hasTv:true,bank:c.Q,broa
   setTimeout:(fn,ms)=>{const h={fn,at:t+ms};timers.push(h);return h;},clearTimeout:h=>{timers=timers.filter(x=>x!==h);}});
 const tick=ms=>{t+=ms;timers.filter(h=>h.at<=t).forEach(h=>{timers=timers.filter(x=>x!==h);h.fn();});};
 const ping=(e,pids)=>pids.forEach(p=>e.handle({t:'ping',pid:p}));
-// 1. le capitaine quitte en pleine partie -> retour au salon, nouveau capitaine
+// 1. le capitaine quitte en pleine partie -> un autre prend le relais, la partie et les scores continuent
 let e=mk(); ['p1','p2','p3'].forEach((p,i)=>e.handle({t:'join',pid:p,name:'J'+i}));
 assert.equal(e.s.captain,'p1');
 e.handle({t:'cmd',pid:'p1',cmd:'start',settings:{count:5,games:['culture'],finale:false}});
 tick(3500); assert.equal(e.s.phase,'question');
-e.handle({t:'leave',pid:'p1'});
-assert.equal(e.s.phase,'lobby'); assert.equal(e.s.captain,'p2'); assert.equal(e.s.players.length,2); assert.equal(e.s.round,0);
-assert.ok(e.s.players.every(p=>p.score===0)); assert.equal(timers.length,0,'plus de chrono');
+e.player('p2').score=50; e.handle({t:'leave',pid:'p1'});
+assert.equal(e.s.phase,'question'); assert.equal(e.s.captain,'p2'); assert.equal(e.s.players.length,2); assert.equal(e.s.round,1); assert.equal(e.player('p2').score,50);
+tick(20000); assert.equal(e.s.phase,'reveal'); e.handle({t:'cmd',pid:'p2',cmd:'next'}); assert.equal(e.s.phase,'draw');
+// tout le monde part -> retour au salon
+e.handle({t:'leave',pid:'p3'}); e.handle({t:'leave',pid:'p2'}); assert.equal(e.s.phase,'lobby'); assert.equal(timers.length,0,'plus de chrono');
+['p2','p3'].forEach(p=>e.handle({t:'join',pid:p,name:p}));
 // un joueur normal qui part ne stoppe pas la partie
 e.handle({t:'cmd',pid:'p2',cmd:'start',settings:{count:5,games:['culture'],finale:false}});
 tick(3500); e.handle({t:'leave',pid:'p3'}); assert.equal(e.s.phase,'question');

@@ -28,6 +28,7 @@
   var MEMO_POOL = ['🍕', '🚀', '🐶', '🎸', '⚽', '🌵', '🍩', '🎩', '🐙', '🚲', '🍉', '📷', '🦊', '🎈', '🍔', '🐢', '🌈', '🔑', '🎁', '🐝',
     '🍓', '🚗', '⏰', '🐧', '🎧', '🍦', '🌻', '👑', '🦁', '🍌', '🏀', '🐸', '🎂', '💎', '🚁', '🐼', '🍿', '⛄', '🐳', '🔥'];
   var OFFLINE_MS = 25000;
+  var CHECK_GAP_MS = 12000; // contrôle de présence attendu toutes les 4 s : au-delà, l'hôte était en veille
   var ABANDON_MS = 60000; // partie abandonnée : plus aucun téléphone depuis 1 min
   var LIE_MAX = 60;
   var EST_POINTS = [30, 20, 10, 0];
@@ -425,7 +426,14 @@
   // ---------- joueurs présents ----------
   // Un téléphone éteint ou fermé ne bloque plus la partie : on n'attend que les joueurs actifs.
   Engine.prototype.checkActive = function () {
-    var s = this.s, now = this.now(), self = this, changed = false;
+    var s = this.s, now = this.now(), self = this, changed = false, relay = false;
+    if (s.phase === 'closed') return;
+    // l'appareil hôte sort de veille : personne n'a pu lui parler, on laisse 10 s à chacun pour se signaler
+    var gap = this.lastCheck ? now - this.lastCheck : 0;
+    this.lastCheck = now;
+    if (gap > CHECK_GAP_MS && !s.players.some(function (p) { return now - (self.seen[p.pid] || 0) <= CHECK_GAP_MS; })) {
+      s.players.forEach(function (p) { if (!p.off) self.seen[p.pid] = Math.max(self.seen[p.pid] || 0, now - OFFLINE_MS + 10000); });
+    }
     s.players.forEach(function (p) {
       var off = now - (self.seen[p.pid] || 0) > OFFLINE_MS;
       if (!!p.off !== off) { p.off = off; changed = true; }
@@ -434,7 +442,7 @@
     var cap = this.player(s.captain);
     if (cap && cap.off) {
       var on = this.active();
-      if (on.length) { s.captain = on[0].pid; changed = true; }
+      if (on.length) { s.captain = on[0].pid; changed = true; relay = true; }
     }
     // plus aucun téléphone depuis un moment pendant une partie : retour au QR code
     var playing = s.phase !== 'lobby' && s.phase !== 'closed';
@@ -450,7 +458,8 @@
       this.allOffSince = 0;
     }
     if (changed) {
-      if (!this.checkDone()) this.publish(false);
+      // un changement de capitaine est enregistré : un téléphone qui recharge doit retrouver le bon
+      if (!this.checkDone()) this.publish(relay);
     }
   };
 
@@ -541,10 +550,17 @@
   };
 
   Engine.prototype.schedule = function (ms, fn) {
-    var self = this;
+    var self = this, s = this.s;
     var st = this.o.setTimeout || setTimeout, ct = this.o.clearTimeout || clearTimeout;
     if (this.timer) ct(this.timer);
-    this.timer = st(function () { self.timer = null; fn.call(self); }, Math.max(0, ms));
+    this.timer = st(function () {
+      self.timer = null;
+      try { fn.call(self); } catch (e) {
+        // une épreuve en erreur ne doit jamais figer la partie : on passe à la suivante
+        if (self.o.onError) self.o.onError(e);
+        if (s.phase === 'draw' || s.phase === 'question' || s.phase === 'vote') self.nextRound();
+      }
+    }, Math.max(0, ms));
   };
 
   Engine.prototype.cancel = function () {
@@ -572,6 +588,8 @@
     this.o.broadcast(publicView(this.s), this.remaining());
     if (persist !== false && this.o.persist) this.o.persist(this.s);
   };
+
+  Engine.prototype.save = function () { if (this.o.persist) this.o.persist(this.s); };
 
   Engine.prototype.player = function (pid) {
     var ps = this.s.players;
@@ -624,8 +642,20 @@
           p.name = name;
           p.color = this.freeColor(m.color, m.pid);
         } else {
+          // salon plein : la place d'un joueur parti sans prévenir est libérée (jamais en pleine partie)
+          if (s.players.length >= MAX_PLAYERS && (s.phase === 'lobby' || s.phase === 'final')) {
+            var gone = s.players.filter(function (x) { return x.off; })[0];
+            if (gone) s.players = s.players.filter(function (x) { return x !== gone; });
+          }
           if (s.players.length >= MAX_PLAYERS) return;
-          s.players.push({ pid: m.pid, name: name, color: this.freeColor(m.color, m.pid), score: 0 });
+          var np = { pid: m.pid, name: name, color: this.freeColor(m.color, m.pid), score: 0 };
+          // arrivé en cours de partie par équipes : il rejoint l'équipe la plus petite
+          if (s.phase !== 'lobby' && s.players.some(function (x) { return x.team === 0 || x.team === 1; })) {
+            var nt = [0, 0];
+            s.players.forEach(function (x) { if (x.team === 0 || x.team === 1) nt[x.team]++; });
+            np.team = nt[0] <= nt[1] ? 0 : 1;
+          }
+          s.players.push(np);
           this.seen[m.pid] = this.now();
         }
         if (!s.captain || !this.player(s.captain)) s.captain = m.pid;
@@ -636,15 +666,15 @@
         if (!this.player(m.pid)) return;
         s.players = s.players.filter(function (x) { return x.pid !== m.pid; });
         delete s.answers[m.pid];
-        var wasCaptain = s.captain === m.pid;
-        if (wasCaptain) s.captain = this.nextCaptain();
-        if (s.phase !== 'lobby' && s.phase !== 'closed' && (!s.players.length || wasCaptain)) {
-          // plus personne, ou le capitaine est parti : la partie s'arrête, retour au QR code
+        if (s.captain === m.pid) s.captain = this.nextCaptain();
+        if (s.phase !== 'lobby' && s.phase !== 'closed' && !s.players.length) {
+          // plus personne : retour au QR code (si c'est le capitaine qui part, un autre joueur prend le relais)
           this.toLobby(false);
           this.publish();
           return;
-        } else if (s.phase === 'question' && s.cur && (s.cur.giver === m.pid || s.cur.partner === m.pid || s.cur.drawer === m.pid)) {
+        } else if (s.phase === 'question' && s.cur && (s.cur.giver === m.pid || s.cur.partner === m.pid || s.cur.drawer === m.pid || s.cur.imp === m.pid)) {
           // un rôle clé est parti : on arrête l'épreuve
+          s.cur.gone = true;
           this.closeQuestion();
           return;
         } else if (this.checkDone()) {
@@ -677,7 +707,9 @@
       if (!v || !Array.isArray(v.w)) return;
       var w = cur.cats.map(function (_, i) { return String(v.w[i] == null ? '' : v.w[i]).slice(0, 30); });
       s.answers[m.pid] = { w: w, done: !!v.done, t: now - cur.startedAt };
-      if (!v.done || !this.checkDone()) this.publish(false);
+      // pendant la frappe, rien ne change pour les autres : on enregistre sans rien diffuser
+      if (!v.done) this.save();
+      else if (!this.checkDone()) this.publish();
       return;
     }
     // La Bombe : seul le porteur joue ; un mot valide fait passer la bombe au suivant
@@ -700,7 +732,7 @@
       s.wc[m.pid] = (s.wc[m.pid] || 0) + 1;
       cur.passes = (cur.passes || 0) + 1;
       cur.holder = this.nextHolder(m.pid);
-      this.publish(false);
+      this.publish();
       return;
     }
     if (s.answers[m.pid]) return;
@@ -715,7 +747,7 @@
     } else if (cur.g === 'memoire') {
       if (cur.step !== 'ask' || typeof v !== 'number' || v !== Math.floor(v) || v < 0 || v > 8) return;
       s.answers[m.pid] = { v: v, t: now - (cur.stepAt || cur.startedAt) };
-      if (!this.checkDone()) this.publish(false);
+      if (!this.checkDone()) this.publish();
       return;
     } else if (cur.g === 'geo') {
       if (!Array.isArray(v) || v.length !== 2 || !isFinite(v[0]) || !isFinite(v[1])) return;
@@ -746,7 +778,7 @@
       delete s.reject[m.pid];
     }
     s.answers[m.pid] = { v: v, t: this.now() - s.cur.startedAt };
-    if (!this.checkDone()) this.publish(false);
+    if (!this.checkDone()) this.publish(); // enregistré : l'hôte peut recharger sans perdre les réponses
   };
 
   Engine.prototype.command = function (m) {
@@ -767,6 +799,12 @@
         break;
       case 'rematch':
         if (s.phase === 'final') this.begin();
+        break;
+      case 'kick':
+        // le capitaine retire un joueur : au salon n'importe qui, en partie seulement un absent
+        var kp = this.player(m.who);
+        if (!kp || kp.pid === s.captain || (s.phase !== 'lobby' && !kp.off)) return;
+        this.handle({ t: 'leave', pid: kp.pid });
         break;
       case 'lobby':
         if (s.phase === 'final' || s.phase === 'reveal') {
@@ -938,6 +976,15 @@
     if (!GAMES[item.g]) return this.nextRound();
     if (!GAMES[item.g] || (GAMES[item.g].min && s.players.length < GAMES[item.g].min)) return this.nextRound();
     var q = findQuestion(this.o.bank, item.g, item.id, s.pack);
+    if (!q) {
+      // question disparue (banque mise à jour pendant la partie) : une autre du même jeu, sinon épreuve sautée
+      var inDeck = {};
+      s.deck.forEach(function (d) { inDeck[d.id] = true; });
+      var spare = (this.o.bank[item.g] || []).filter(function (x) { return !inDeck[x.id]; });
+      if (!spare.length) return this.nextRound();
+      q = spare[Math.floor(Math.random() * spare.length)];
+      item.id = q.id;
+    }
     var now = this.now();
     var time = this.dur(item.g);
     s.cur = { g: item.g, id: item.id, q: q.q, a: q.a, startedAt: now, deadline: now + time, time: time };
@@ -1115,7 +1162,7 @@
     if (!this.player(m.pid)) return;
     if (m.done) {
       s.checked[m.pid] = true;
-      if (!this.checkDone()) this.publish(false);
+      if (!this.checkDone()) this.publish();
       return;
     }
     var key = String(m.key || ''), parts = key.split(':');
@@ -1159,7 +1206,7 @@
     if (s.phase !== 'question' || !cur || cur.g !== 'imposteur' || cur.step !== 'talk' || m.round !== s.round) return;
     if (!this.player(m.pid)) return;
     s.ready[m.pid] = true;
-    if (!this.checkDone()) this.publish(false);
+    if (!this.checkDone()) this.publish();
   };
 
   // ---------- Croquis et Rébus : propositions ----------
@@ -1189,7 +1236,7 @@
       s.feed.push({ pid: m.pid, text: text, near: near });
     }
     if (s.feed.length > 8) s.feed = s.feed.slice(-8);
-    if (!this.checkDone()) this.publish(false);
+    if (!this.checkDone()) this.publish(ok);
   };
 
   Engine.prototype.closeQuestion = function () {
@@ -1284,7 +1331,8 @@
       });
       // record absolu de vitesse (toutes parties confondues) ; en dessous de 120 ms : impossible, on l'ignore
       var rec = this.o.getRecord ? this.o.getRecord('reflexe') : null, bestP = okR.length ? this.player(okR[0]) : null, bestMs = okR.length ? answers[okR[0]].v : 0;
-      if (bestP && bestMs >= 120 && (!rec || bestMs < rec.ms)) {
+      var recReady = !this.o.recordsReady || this.o.recordsReady(); // record inconnu (réseau) : on n'écrase rien
+      if (recReady && bestP && bestMs >= 120 && (!rec || bestMs < rec.ms)) {
         var fresh = { name: bestP.name, ms: bestMs };
         if (this.o.setRecord) this.o.setRecord('reflexe', fresh);
         if (rec) cur.broke = { name: bestP.name, ms: bestMs, prev: { name: rec.name, ms: rec.ms } };
@@ -1396,6 +1444,13 @@
     return out;
   }
 
+  // Nombre tapé au clavier : « 1 500 000 », « 1.500.000 » et « 1,500,000 » sont des milliers, « 2,72 » un décimal.
+  function parseNum(t) {
+    t = String(t == null ? '' : t).replace(/\s/g, '').replace(/[\u2212\u2013]/g, '-');
+    if (/^[-+]?[1-9]\d{0,2}([.,'])\d{3}(\1\d{3})*$/.test(t)) t = t.replace(/[.,']/g, '');
+    return parseFloat(t.replace(',', '.'));
+  }
+
   // Présentation homogène des réponses : majuscule au début, pas de point final.
   function tidy(t) {
     t = String(t).replace(/[\s.]+$/, '');
@@ -1426,9 +1481,17 @@
     if (s.phase !== 'vote' || m.round !== s.round || !this.player(m.pid) || s.votes[m.pid]) return;
     var opt = null;
     (s.options || []).forEach(function (o) { if (o.id === m.opt) opt = o; });
-    if (!opt || opt.by === m.pid) return;
+    if (!opt) return;
+    if (opt.by === m.pid) {
+      // son propre mensonge : vote refusé, et le téléphone le sait
+      s.reject = s.reject || {};
+      s.reject[m.pid] = { why: 'own', opt: opt.id, n: (s.reject[m.pid] ? s.reject[m.pid].n : 0) + 1 };
+      this.publish(false);
+      return;
+    }
+    if (s.reject) delete s.reject[m.pid];
     s.votes[m.pid] = opt.id;
-    if (!this.checkDone()) this.publish(false);
+    if (!this.checkDone()) this.publish();
   };
 
   Engine.prototype.closeVote = function () {
@@ -1451,7 +1514,7 @@
     this.finish(res);
   };
 
-  var api = { sanitizeSettings: sanitizeSettings, computeTitles: computeTitles, countsFor: countsFor, nearMiss: nearMiss, Engine: Engine, GAMES: GAMES, newState: newState, publicView: publicView, buildDeck: buildDeck, buildOrder: buildOrder, teamsFor: teamsFor, fixFinale: fixFinale, geoDistance: geoDistance, firstLetter: firstLetter, similar: similar, matchGuess: matchGuess, knownWords: knownWords, normText: normText, containsTruth: containsTruth, cleanPack: cleanPack };
+  var api = { parseNum: parseNum, tidy: tidy, sanitizeSettings: sanitizeSettings, computeTitles: computeTitles, countsFor: countsFor, nearMiss: nearMiss, Engine: Engine, GAMES: GAMES, newState: newState, publicView: publicView, buildDeck: buildDeck, buildOrder: buildOrder, teamsFor: teamsFor, fixFinale: fixFinale, geoDistance: geoDistance, firstLetter: firstLetter, similar: similar, matchGuess: matchGuess, knownWords: knownWords, normText: normText, containsTruth: containsTruth, cleanPack: cleanPack };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCEngine = api;
 })(this);

@@ -23,3 +23,4 @@
 - Réponses écrites : tolérance aux fautes (`normText`, `phon`, `lev`, `matchGuess`).
 - Pas de « Le saviez-vous » après les réponses.
 - Public : jeunes adultes ; questions Bluff/Culture G fun ; banque toute faite (pas de questions écrites par la famille).
+- Départs : si le capitaine part, un autre joueur prend le relais et la partie continue ; le capitaine peut retirer un joueur (au salon : tous ; en partie : les absents).
