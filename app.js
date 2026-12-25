@@ -244,23 +244,76 @@
   }
 
   // ---------- banque, signalements, saison ----------
-  // Ambiance (couleurs) : choisie par le capitaine, la même sur la télé et tous les téléphones.
-  // Mémorisée sur l'appareil pour l'accueil et la prochaine partie.
-  var THEMES = { classique: { bar: '#EADBC0', k: 'Soirée jeux' }, noel: { bar: '#1F6B4F', k: 'Joyeux Noël' }, an: { bar: '#323C8C', k: 'Bonne année 2027' } };
+  // Ambiance : choisie par le capitaine, la même sur la télé et tous les téléphones.
+  // Mémorisée sur l'appareil pour l'accueil et la prochaine partie. Décor dessiné dans noel.js.
   var theme = '';
+  var VOEUX = ['Joyeux Noël', 'Bonne année', 'Joyeuses fêtes'], voeuN = 0;
+  function voeu() { return theme === 'noel' ? VOEUX[voeuN] : 'Soirée jeux'; }
   function applyTheme(t) {
-    if (!THEMES[t]) t = 'classique';
+    t = t === 'noel' ? 'noel' : 'classique';
     if (t === theme) return;
     theme = t;
-    var cl = document.documentElement.classList, fete = t !== 'classique';
-    ['th-noel', 'th-an', 'fete'].forEach(function (c) { cl.remove(c); });
-    if (fete) { cl.add('th-' + t); cl.add('fete'); }
+    var noel = t === 'noel';
+    document.documentElement.classList[noel ? 'add' : 'remove']('noel');
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', THEMES[t].bar);
+    if (m) m.setAttribute('content', noel ? '#0A2C2C' : '#EADBC0');
     var d = document.getElementById('deco'), h = '';
-    if (fete) for (var i = 0; i < 14; i++) h += '<i style="left:' + Math.round(i * 7 + Math.random() * 5) + '%;animation-duration:' + (9 + Math.random() * 7).toFixed(1) + 's;animation-delay:-' + (Math.random() * 14).toFixed(1) + 's"></i>';
+    if (noel) for (var i = 0; i < 14; i++) h += '<i style="left:' + Math.round(i * 7 + Math.random() * 5) + '%;animation-duration:' + (9 + Math.random() * 7).toFixed(1) + 's;animation-delay:-' + (Math.random() * 14).toFixed(1) + 's"></i>';
     if (d) d.innerHTML = h;
     lsSet('sc_theme', t);
+    decor();
+  }
+  // les vœux changent toutes les 4 s, en fondu, partout où ils sont affichés
+  setInterval(function () {
+    if (theme !== 'noel') return;
+    var els = document.querySelectorAll('.voeux, .voeux-s'), i;
+    voeuN = (voeuN + 1) % VOEUX.length;
+    for (i = 0; i < els.length; i++) els[i].classList.add('fond');
+    setTimeout(function () {
+      var e2 = document.querySelectorAll('.voeux, .voeux-s');
+      for (var k = 0; k < e2.length; k++) { e2[k].textContent = voeu(); e2[k].classList.remove('fond'); }
+    }, 520);
+  }, 4000);
+
+  // Scène dans le plus grand espace libre de l'écran, et neige sur certains boutons.
+  var decorKey = '';
+  function decor() {
+    var box = document.getElementById('scene');
+    if (!box) return;
+    var el = app.firstElementChild, W = window.innerWidth, H = window.innerHeight, top = 0, h = 0, under = 0, wide = false;
+    if (theme === 'noel' && el && window.NOEL) {
+      if (C.tv) {
+        wide = true;
+        h = C.view.indexOf('tdraw|') === 0 ? H * 0.34 : C.view.indexOf('tlobby|') === 0 ? H * 0.17 : H * 0.3;
+        var discret = C.view.indexOf('tdraw|') !== 0 && C.view.indexOf('tlobby|') !== 0;
+        top = H - h;
+      } else if (el.classList.contains('ph') && !el.classList.contains('geo') && !el.classList.contains('rx') && !el.style.zoom) {
+        neige(el);
+        var kids = el.children, best = null;
+        for (var i = 0; i < kids.length; i++) if (kids[i].classList.contains('grow') && !kids[i].firstChild && (!best || kids[i].clientHeight > best.clientHeight)) best = kids[i];
+        if (best) { var r = best.getBoundingClientRect(); top = r.top; h = r.height; under = Math.max(0, H - r.bottom); }
+        else if (kids.length) { top = kids[kids.length - 1].getBoundingClientRect().bottom + 6; h = H - top; }
+        if (h < 100) h = 0;
+      }
+    }
+    h = Math.round(h); top = Math.round(top);
+    var n = C.S ? C.S.round * 2 + (C.S.phase === 'reveal' ? 1 : 0) + me.pid.charCodeAt(me.pid.length - 1) : 1;
+    var key = h ? [wide, !!discret, n, W, H, top, h].join() : '';
+    if (key === decorKey) return;
+    decorKey = key;
+    if (!h) { box.innerHTML = ''; return; }
+    box.style.top = top + 'px';
+    box.innerHTML = (wide ? (discret ? NOEL.foret(W, h) : NOEL.wide(W, h)) : NOEL.scene(n, W, h, under)) +
+      (!wide && h > 235 ? '<div class="voeux-s" style="top:' + (top + 8) + 'px">' + voeu() + '</div>' : '');
+  }
+  function neige(el) {
+    if (el.getAttribute('data-neige')) return;
+    el.setAttribute('data-neige', '1');
+    var bs = el.querySelectorAll('.btn, .card, .note:not(.bombrej), .verdict, h2, .choice, .wordcard'), seed = C.S ? C.S.round * 7 : 3;
+    for (var i = 0; i < bs.length; i++) {
+      var v = (i * 5 + seed) % 7;
+      if (v < 3 || (i === bs.length - 1 && v < 5)) { bs[i].classList.add('enneige'); bs[i].classList.add('n' + v % 3); }
+    }
   }
 
   var DATA = { played: {}, reports: {}, season: null, records: {}, recordsOk: false, words: {}, wordsLoading: {} };
@@ -657,12 +710,14 @@
     window.scrollTo(0, 0);
     tickTimers();
     setTimeout(fit, 0);
+    decor();
     return true;
   }
 
   // Ajuste l'écran téléphone à la hauteur réellement disponible (barre du navigateur
   // affichée ou non, polices chargées ou non) : jamais de défilement.
-  function fit() {
+  function fit() { fitPhone(); decor(); }
+  function fitPhone() {
     if (C.tv || C.dragging) return;
     var h = window.innerHeight;
     document.documentElement.style.setProperty('--app-h', h + 'px');
@@ -937,7 +992,7 @@
       '<span class="label">Épreuves</span>' + seg('s-count', [[10, '10'], [15, '15'], [25, '25'], [40, '40']], st.count) +
       '<span class="label">Rythme</span>' + seg('s-pace', [['calme', 'Calme'], ['normal', 'Normal'], ['rapide', 'Rapide']], st.pace || 'normal') +
       '<span class="label">Difficulté</span>' + seg('s-diff', [['facile', 'Facile'], ['mixte', 'Mixte'], ['difficile', 'Difficile']], st.diff || 'mixte') +
-      '<span class="label">Ambiance</span>' + seg('s-theme', [['classique', 'Classique'], ['noel', 'Noël'], ['an', 'An 2027']], st.theme || 'classique') +
+      '<span class="label">Ambiance</span>' + seg('s-theme', [['classique', 'Classique'], ['noel', 'Noël']], st.theme || 'classique') +
       '</div>' +
       '<div class="toggles"><button type="button" class="tog' + (st.finale ? ' on' : '') + '" id="s-fin">Finale ×2</button>' +
       '<button type="button" class="tog' + (st.teams ? ' on' : '') + '" id="s-teams">2 équipes</button>' +
@@ -2328,7 +2383,7 @@
     }
     var tiles = C.code.split('').map(function (c) { return '<span>' + c + '</span>'; }).join('');
     setView(key, '<div class="tvw"><div class="lobby"><div class="l">' +
-      '<div><p class="brand-k">' + THEMES[theme].k + '</p><h1 class="brand">Dé-lire</h1></div>' +
+      '<div><p class="brand-k' + (theme === 'noel' ? ' voeux' : '') + '">' + voeu() + '</p><h1 class="brand">Dé-lire</h1></div>' +
       '<div class="qrrow"><div class="qr">' + qrSvg(joinUrl()) + '</div><div style="display:flex;flex-direction:column;gap:1rem">' +
       '<div style="font-size:1.7rem;font-weight:600">Scannez avec votre téléphone</div>' +
       '<div class="muted" style="font-size:1.25rem">ou ouvrez ' + esc(location.host + location.pathname.replace(/index\.html$/, '').replace(/\/$/, '')) + ' et entrez le code</div><div class="tiles">' + tiles + '</div></div></div></div>' +
@@ -2347,8 +2402,8 @@
 
   function tvDraw() {
     var S = C.S, g = S.deck[S.round - 1];
-    setView('tdraw|' + S.round, '<div class="tvw"><div class="drawc"><span class="k">Épreuve ' + S.round + ' / ' + S.deck.length + '</span>' +
-      '<span class="g">' + esc(gameName(g)) + '</span>' + (S.mult > 1 ? '<span><span class="chip x2">Finale : points doubles</span></span>' : '') + '</div></div>');
+    setView('tdraw|' + S.round + theme, '<div class="tvw"><div class="drawc"><span class="k">Épreuve ' + S.round + ' / ' + S.deck.length + '</span>' +
+      '<span class="g">' + esc(gameName(g)) + '</span>' + (S.mult > 1 ? '<span><span class="chip x2">Finale : points doubles</span></span>' : '') + '</div>' + (theme === 'noel' ? '<div class="voeux tvv">' + voeu() + '</div>' : '') + '</div>');
   }
 
   function tvWho(label) {
@@ -2725,7 +2780,7 @@
     var t = teamTotals(), title = 'Classement final';
     if (t) title = t[0].pts === t[1].pts ? 'Égalité entre les équipes !' : 'Victoire de l\'équipe ' + (t[0].pts > t[1].pts ? 'A' : 'B') + ' !';
     var champ = DATA.season && DATA.season.rows.length ? DATA.season.label + ' · en tête : ' + DATA.season.rows[0].name + ' (' + DATA.season.rows[0].wins + ' victoire' + (DATA.season.rows[0].wins > 1 ? 's' : '') + ')' : '';
-    setView('tfin|' + S.captain + JSON.stringify(S.players) + '|' + (DATA.season ? DATA.season.stamp : ''), '<div class="tvw"><h1 class="display" style="margin:0;font-size:' + (n > 5 ? '2.6rem' : '3.4rem') + ';text-align:center">' + esc(title) + '</h1>' +
+    setView('tfin|' + S.captain + JSON.stringify(S.players) + '|' + (DATA.season ? DATA.season.stamp : ''), '<div class="tvw">' + (theme === 'noel' ? '<div class="voeux tvv">' + voeu() + '</div>' : '') + '<h1 class="display" style="margin:0;font-size:' + (n > 5 ? '2.6rem' : '3.4rem') + ';text-align:center">' + esc(title) + '</h1>' +
       (t ? '<div style="display:flex;gap:1rem;justify-content:center">' + t.map(function (x, i) { return '<div class="tteam t' + i + '"><span>Équipe ' + 'AB'.charAt(i) + ' · ' + esc(x.names.join(', ')) + '</span><b>' + x.pts + '</b></div>'; }).join('') + '</div>' : '') +
       '<div class="podium' + (n > 5 ? ' many' : '') + '">' + html + '</div><div class="muted" style="text-align:center;font-size:1.3rem">' + (champ ? esc(champ) + ' — ' : '') + esc(capName()) + ' choisit : revanche ou retour au salon</div></div>' +
       '<div class="confetti">' + conf + '</div>');
@@ -2779,6 +2834,7 @@
       '<button class="btn" id="join">Rejoindre</button></div>' +
       '<div class="stack" style="margin-top:14px"><button class="btn ghost col" id="mk"><span>Créer une partie ici</span><span class="sub">Sans télé : ce téléphone sert de plateau</span></button>' +
       '<button class="linkbtn" id="hseason">🏆 Classement de la saison</button></div><div class="ver home">' + APP_VERSION + '</div></div>';
+    fit();
     function go() {
       var c = $('code').value.toUpperCase().replace(/[^A-Z]/g, '');
       if (c.length !== 4) { $('code').focus(); return; }

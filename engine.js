@@ -836,7 +836,7 @@
       teams: n.teams === undefined ? !!old.teams : !!n.teams,
       teamOf: cleanTeamOf(n.teamOf === undefined ? old.teamOf : n.teamOf),
       sound: n.sound === undefined ? old.sound !== false : !!n.sound,
-      theme: pickOf(n.theme, ['classique', 'noel', 'an'], old.theme || 'classique'),
+      theme: pickOf(n.theme, ['classique', 'noel'], old.theme === 'noel' ? 'noel' : 'classique'),
       online: n.online === undefined ? old.online !== false : !!n.online,
       freq: freq
     };

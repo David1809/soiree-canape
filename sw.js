@@ -1,7 +1,7 @@
 // Service worker minimal : rend le jeu installable et garde l'interface
 // disponible si le réseau hésite. Toujours le réseau d'abord, pour recevoir les mises à jour.
-var CACHE = 'soiree-canape-v39';
-var SHELL = ['./', 'index.html', 'style.css?v=39', 'app.js?v=39', 'engine.js?v=39', 'geoview.js?v=39', 'questions.js?v=39', 'geo.js?v=39', 'vendor/supabase.js?v=39', 'vendor/qrcode.js?v=39', 'vendor/legacy.js?v=39', 'old.css?v=39', 'icon-192.png', 'die.svg'];
+var CACHE = 'soiree-canape-v40';
+var SHELL = ['./', 'index.html', 'style.css?v=40', 'app.js?v=40', 'noel.js?v=40', 'engine.js?v=40', 'geoview.js?v=40', 'questions.js?v=40', 'geo.js?v=40', 'vendor/supabase.js?v=40', 'vendor/qrcode.js?v=40', 'vendor/legacy.js?v=40', 'old.css?v=40', 'icon-192.png', 'die.svg'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));

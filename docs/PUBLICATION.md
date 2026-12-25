@@ -2,7 +2,7 @@
 
 1. Tests : `sh tests/run.sh` (tous « OK »).
 2. Monter le numéro (NN → NN+1) :
-   - `index.html` : 10 occurrences de `?v=NN` (dont `geoview.js`) et `v: NN` (journal d'erreurs)
+   - `index.html` : 11 occurrences de `?v=NN` (dont `geoview.js` et `noel.js`) et `v: NN` (journal d'erreurs)
    - `app.js` : rien à changer (la version est lue dans la balise `<script src="app.js?v=NN">`)
    - `sw.js` : `CACHE = 'soiree-canape-vNN'` et les `?v=NN` de la liste `SHELL`
    - Vérifier : `grep -o "?v=[0-9]*" index.html | sort | uniq -c`

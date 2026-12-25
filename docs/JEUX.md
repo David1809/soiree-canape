@@ -24,4 +24,4 @@
 - Pas de « Le saviez-vous » après les réponses.
 - Public : jeunes adultes ; questions Bluff/Culture G fun ; banque toute faite (pas de questions écrites par la famille).
 - Départs : si le capitaine part, un autre joueur prend le relais et la partie continue ; le capitaine peut retirer un joueur (au salon : tous ; en partie : les absents).
-- Ambiance (Réglages) : Classique, Noël ou Nouvel an 2027 ; choisie par le capitaine, appliquée à la télé et à tous les téléphones. Couleurs en fin de `style.css` : `--on`/`--strong` = texte sur le fond, `--ink` = texte sur une carte.
+- Ambiance (Réglages) : Classique ou Noël ; choisie par le capitaine, appliquée à la télé et à tous les téléphones. Scènes et personnages dans `noel.js`, couleurs en fin de `style.css` (`--on` = texte sur le fond, `--pt` = texte sur un encadré, `--ink` = texte sur une couleur claire). La zone de dessin de Croquis reste blanche.
