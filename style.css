@@ -668,3 +668,27 @@ html.noel .tvw .opt.bad { opacity: 0.6; }
 html.noel .tvw .drawc { margin: auto auto 0; }
 html.noel .tvw .drawc + .tvv { margin: 1.4rem auto 36vh; }
 html.noel .av:not(.ghost) { color: #14261F; }
+
+/* ---------- Noël sur la télé : la télé de David éclaircit les tons moyens et tire vers le bleu (mesuré sur photo, déc. 2026) ----------
+   Mêmes couleurs que le téléphone à l'œil, donc plus sombres et moins bleues ici. Fond calme, question sobre, réponses en avant. */
+html.noel.tele { --paper: #1C4A30; --paper2: #541413; --box: #741B1B; --tile: #F2D38C; --edge: #C39A45; --shade: #04100B; --line: #C39A45;
+  --on: #FFF2D8; --pt: #FFF2D8; --prt: #FFF2D8; --pbt: #FFF2D8; --muted: #D3D9BE; --muted-on: #D3D9BE; --muted-p: #E8D3A6; --muted-k: #1D2E22; --accent: #DDAE4B; --pgo: #DDAE4B; --btn: #DDAE4B;
+  --red: #A32A22; --bad: #A32A22; --blue: #1F4C70; --pb: #1F4C70; --green: #58A578; --pg: #58A578; --good: #58A578; --pr: #541413; --pr2: #741B1B; --good-ink: #C4EBB8; --good-p: #C4EBB8; --redt: #FFC9A8;
+  background-color: #0A2217; background-image: linear-gradient(#081A12, #0F2E1F); background-size: 100% 100%; }
+html.noel.tele .tvw .q { background: #32100F; }
+html.noel.tele .tvw .erow:nth-child(odd), html.noel.tele .tvw .pod:nth-child(even) { background: #741B1B; }
+html.noel.tele .tvw .pod.first { background: var(--accent); }
+html.noel.tele .tvw .prow2:nth-of-type(even), html.noel.tele .tvw .rxtv { background: #1C4A30; }
+html.noel.tele .tvw .rxtv.go { background: #D3201F; }
+html.noel.tele .tvw .grid2 .opt { border-width: 4px; }
+html.noel.tele .tvw .opt.good { border-color: #FFF2D8; }
+html.noel.tele .tvw .opt.bad { opacity: 0.45; }
+html.noel.tele .tvw .av:not(.ghost) { -webkit-filter: saturate(0.8); filter: saturate(0.8); }
+html.noel.tele body::before { opacity: 0.75; }
+html.noel.tele #scene svg { -webkit-filter: saturate(0.75) brightness(0.8) sepia(0.12); filter: saturate(0.75) brightness(0.8) sepia(0.12); }
+html.noel.tele #scene.discret { opacity: 0.4; }
+html.noel.tele #deco i { opacity: 0.45; }
+/* salon : les réglages ne touchent plus la dernière ligne */
+.tvw .players > .bas { padding-top: 0.7rem; }
+.tvw .players > .bas .chip { padding: 0.2rem 0.7rem; font-size: 1.05rem; border-width: 2px; }
+.tvw .players:not(.many) .prow2 { padding-top: 0.4rem; padding-bottom: 0.4rem; }

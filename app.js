@@ -228,6 +228,7 @@
     C.code = sess.code;
     C.tv = !!sess.tv;
     document.body.className = C.tv ? 'tv' : 'phone';
+    document.documentElement.classList[C.tv ? 'add' : 'remove']('tele');
     var verEl = document.getElementById('ver'); if (verEl) verEl.textContent = C.tv ? APP_VERSION : '';
     if (C.tv) { sizeTv(); window.addEventListener('resize', sizeTv); tvQuitInit(); }
     try { history.replaceState(null, '', C.tv ? '?tv' : '?r=' + sess.code); } catch (e) {}
@@ -280,12 +281,12 @@
   function decor() {
     var box = document.getElementById('scene');
     if (!box) return;
-    var el = app.firstElementChild, W = window.innerWidth, H = window.innerHeight, top = 0, h = 0, under = 0, wide = false;
+    var el = app.firstElementChild, W = window.innerWidth, H = window.innerHeight, top = 0, h = 0, under = 0, wide = false, discret = false;
     if (theme === 'noel' && el && window.NOEL) {
       if (C.tv) {
         wide = true;
         h = C.view.indexOf('tdraw|') === 0 ? H * 0.34 : C.view.indexOf('tlobby|') === 0 ? H * 0.17 : H * 0.3;
-        var discret = C.view.indexOf('tdraw|') !== 0 && C.view.indexOf('tlobby|') !== 0;
+        discret = C.view.indexOf('tdraw|') !== 0 && C.view.indexOf('tlobby|') !== 0;
         top = H - h;
       } else if (el.classList.contains('ph') && !el.classList.contains('geo') && !el.classList.contains('rx') && !el.style.zoom) {
         neige(el);
@@ -298,11 +299,12 @@
     }
     h = Math.round(h); top = Math.round(top);
     var n = C.S ? C.S.round * 2 + (C.S.phase === 'reveal' ? 1 : 0) + me.pid.charCodeAt(me.pid.length - 1) : 1;
-    var key = h ? [wide, !!discret, n, W, H, top, h].join() : '';
+    var key = h ? [wide, discret, n, W, H, top, h].join() : '';
     if (key === decorKey) return;
     decorKey = key;
     if (!h) { box.innerHTML = ''; return; }
     box.style.top = top + 'px';
+    box.className = discret ? 'discret' : '';
     box.innerHTML = (wide ? (discret ? NOEL.foret(W, h) : NOEL.wide(W, h)) : NOEL.scene(n, W, h, under)) +
       (!wide && h > 235 ? '<div class="voeux-s" style="top:' + (top + 8) + 'px">' + voeu() + '</div>' : '');
   }
@@ -2363,12 +2365,12 @@
   function tvLobby() {
     var S = C.S, st = S.settings;
     var key = 'tlobby|' + JSON.stringify([S.players, S.captain, st, !!S.preparing]) + '|' + (DATA.season ? DATA.season.stamp : '');
-    var many = S.players.length > 5;
+    var many = S.players.length > 3;
     var rows = S.players.map(function (p) {
       return '<div class="prow2">' + avR(p, many ? 2 : 3.4) + '<span style="flex:1">' + esc(p.name) + '</span>' +
         (p.pid === S.captain ? '<span class="chip" style="font-size:1rem">capitaine</span>' : '') + '</div>';
     }).join('');
-    if (S.players.length < 4) rows += '<div class="prow2 empty"><span class="av ghost" style="width:3.4rem;height:3.4rem"></span>En attente des joueurs…</div>';
+    if (S.players.length < 3) rows += '<div class="prow2 empty"><span class="av ghost" style="width:3.4rem;height:3.4rem"></span>En attente des joueurs…</div>';
     var gamesTxt = st.games.length === Object.keys(GAMES).length ? 'Les ' + st.games.length + ' jeux' :
       st.games.length > 2 ? st.games.length + ' jeux' : st.games.map(gameName).join(' + ');
     var chips = '<span class="chip">' + st.count + ' épreuves</span><span class="chip">' + esc(gamesTxt) + '</span>' +
@@ -2389,8 +2391,8 @@
       '<div class="muted" style="font-size:1.25rem">ou ouvrez ' + esc(location.host + location.pathname.replace(/index\.html$/, '').replace(/\/$/, '')) + ' et entrez le code</div><div class="tiles">' + tiles + '</div></div></div></div>' +
       '<div class="players' + (many ? ' many' : '') + '"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.4rem"><h2 class="display" style="margin:0;font-size:2.4rem">Joueurs</h2>' +
       '<span class="muted" style="font-size:1.4rem">' + S.players.length + ' / 8</span></div>' + rows +
-      '<div style="margin-top:auto;display:flex;flex-direction:column;gap:1rem"><div style="display:flex;gap:.6rem;flex-wrap:wrap">' + chips + '</div>' +
-      '<div class="muted" style="font-size:1.25rem">' + who + '</div></div></div></div></div>');
+      '<div class="bas" style="margin-top:auto;display:flex;flex-direction:column;gap:.4rem"><div style="display:flex;gap:.6rem;flex-wrap:wrap">' + chips + '</div>' +
+      '<div class="muted" style="font-size:1.1rem">' + who + '</div></div></div></div></div>');
   }
 
   function tvBar(withRing, sub) {
