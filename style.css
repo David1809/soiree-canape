@@ -425,7 +425,7 @@ body.tv { overflow: hidden; background-size: 2rem 2rem; }
 .rxpad.go { background: var(--red); color: #fff; --strong: var(--ink); --muted: var(--muted-p); --good-ink: var(--good-p); }
 .rxpad.sent { background: var(--paper); color: var(--ink); --strong: var(--ink); --muted: var(--muted-p); --good-ink: var(--good-p); }
 .ph.rx { touch-action: none; -webkit-user-select: none; user-select: none; }
-body.rxon { background-color: var(--red); background-image: none; touch-action: none; }
+body.rxon { --on: #fff; --muted: #fff; --strong: #fff; background-color: var(--red); background-image: none; touch-action: none; }
 .tvw .rxtv { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; border: 4px solid var(--ink); border-radius: 2rem; background: var(--paper2); box-shadow: 0.6rem 0.6rem 0 var(--ink); color: var(--ink); --strong: var(--ink); --muted: var(--muted-p); --good-ink: var(--good-p); }
 .tvw .rxtv b { font-family: var(--display); font-size: 6rem; }
 .tvw .rxtv span { font-size: 1.8rem; font-weight: 700; color: var(--muted); }
@@ -627,3 +627,4 @@ html.th-an .tvw .brand::after { content: '2027'; position: absolute; right: -4re
 html.th-noel .logo::after { content: ''; display: inline-block; width: 36px; height: 29px; margin-left: 6px; vertical-align: -2px; transform: rotate(10deg); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 52'%3E%3Cpath d='M8 40C10 18 24 5 38 6c10 1 17 9 19 20l-9-3 2 17z' fill='%23C8323A' stroke='%230E2A20' stroke-width='4' stroke-linejoin='round'/%3E%3Crect x='4' y='36' width='50' height='12' rx='6' fill='%23FFFDF7' stroke='%230E2A20' stroke-width='4'/%3E%3Ccircle cx='56' cy='28' r='6' fill='%23FFFDF7' stroke='%230E2A20' stroke-width='4'/%3E%3C/svg%3E") center / contain no-repeat; }
 html.th-an .logo::after { content: '2027'; display: inline-block; margin-left: 10px; padding: 1px 8px; font-size: 15px; line-height: 1.4; vertical-align: middle; transform: rotate(4deg); background: var(--red); color: #fff; border: 2px solid var(--ink); border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { #deco { display: none; } }
+html.fete .tvw .opt.bad { opacity: 0.6; }
