@@ -52,4 +52,7 @@ let sent = 0; e = mk({ broadcast: () => sent++ }); join(e, 'a', 'b'); start(e, [
 e.handle({ t: 'answer', pid: 'a', round: 1, val: { w: ['x', 'y', '', '', ''], done: false } }); assert.equal(sent, 0); assert.equal(saved.answers.a.w[0], 'x');
 // 12. nombres
 [['1.500.000', 1500000], ['1 500', 1500], ['1,500', 1500], ['2,72', 2.72], ['-273,15', -273.15], ['−40', -40], ['0.125', 0.125], ['1969', 1969], ['12.5', 12.5]].forEach(x => assert.equal(E.parseNum(x[0]), x[1], x[0]));
+// 13. ambiance : conservée par les réglages partiels, valeur inconnue refusée
+let st = E.sanitizeSettings({ theme: 'noel' }, {}); assert.equal(st.theme, 'noel'); assert.equal(E.sanitizeSettings({ count: 10 }, st).theme, 'noel');
+assert.equal(E.sanitizeSettings({ theme: 'x' }, {}).theme, 'classique');
 console.log('OK stabilité');

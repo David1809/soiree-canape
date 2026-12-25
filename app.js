@@ -58,6 +58,7 @@
 
   // ---------- démarrage ----------
   function init() {
+    applyTheme(lsGet('sc_theme'));
     var params = new URLSearchParams(location.search);
     var r = (params.get('r') || '').toUpperCase().replace(/[^A-Z]/g, '');
     var sess = lsGet('sc_sess');
@@ -210,6 +211,7 @@
       var code = '';
       for (var i = 0; i < 4; i++) code += CODE_CHARS.charAt(randIndex(CODE_CHARS.length));
       var st = SCEngine.newState(code, asTv);
+      st.settings.theme = theme || 'classique';
       sb.from('rooms').insert({ code: code, state: st }).then(function (r) {
         if (r.error) {
           if (++tries < 12) return attempt();
@@ -242,6 +244,25 @@
   }
 
   // ---------- banque, signalements, saison ----------
+  // Ambiance (couleurs) : choisie par le capitaine, la même sur la télé et tous les téléphones.
+  // Mémorisée sur l'appareil pour l'accueil et la prochaine partie.
+  var THEMES = { classique: { bar: '#EADBC0', k: 'Soirée jeux' }, noel: { bar: '#1F6B4F', k: 'Joyeux Noël' }, an: { bar: '#323C8C', k: 'Bonne année 2027' } };
+  var theme = '';
+  function applyTheme(t) {
+    if (!THEMES[t]) t = 'classique';
+    if (t === theme) return;
+    theme = t;
+    var cl = document.documentElement.classList, fete = t !== 'classique';
+    ['th-noel', 'th-an', 'fete'].forEach(function (c) { cl.remove(c); });
+    if (fete) { cl.add('th-' + t); cl.add('fete'); }
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', THEMES[t].bar);
+    var d = document.getElementById('deco'), h = '';
+    if (fete) for (var i = 0; i < 14; i++) h += '<i style="left:' + Math.round(i * 7 + Math.random() * 5) + '%;animation-duration:' + (9 + Math.random() * 7).toFixed(1) + 's;animation-delay:-' + (Math.random() * 14).toFixed(1) + 's"></i>';
+    if (d) d.innerHTML = h;
+    lsSet('sc_theme', t);
+  }
+
   var DATA = { played: {}, reports: {}, season: null, records: {}, recordsOk: false, words: {}, wordsLoading: {} };
   var PREFIX = { culture: 'cg', estimation: 'es', bluff: 'bl', ordre: 'or', drapeaux: 'fl', pyramide: 'py', croquis: 'cq',
     imposteur: 'im', rebus: 'rb', petitbac: 'pb', reflexe: 'rx', memoire: 'me', geo: 'geo', chrono: 'ch', bombe: 'bo' };
@@ -471,6 +492,9 @@
     if (S.settings && S.settings.games) S.settings.games = S.settings.games.filter(function (g) { return GAMES[g]; });
     var prevS = C.S;
     C.S = S;
+    applyTheme((S.settings && S.settings.theme) || 'classique');
+    // rien ne bouge à l'écran pendant qu'on joue
+    document.documentElement.classList[S.phase === 'question' || S.phase === 'vote' ? 'add' : 'remove']('calm');
     sfxState(prevS, S);
     C.endAt = Date.now() + (p.rem || 0);
     C.gotFresh = true;
@@ -848,7 +872,7 @@
       settings = '<div class="note">C\'est ' + esc(capName()) + ' qui lance la partie</div>';
     }
     if (!setView(key, '<div class="ph">' +
-      '<div class="hd"><div><h1 class="title" style="font-size:28px">Dé-lire</h1><div class="muted" style="font-size:14px">' + S.players.length + ' joueur' + (S.players.length > 1 ? 's' : '') + ' dans la partie</div></div>' +
+      '<div class="hd"><div><h1 class="title logo" style="font-size:28px">Dé-lire</h1><div class="muted" style="font-size:14px">' + S.players.length + ' joueur' + (S.players.length > 1 ? 's' : '') + ' dans la partie</div></div>' +
       '<span class="codepill">' + esc(C.code) + '</span></div>' +
       qr + '<div class="pgrid">' + chips + '</div>' + settings +
       '<div class="grow"></div>' +
@@ -913,6 +937,7 @@
       '<span class="label">Épreuves</span>' + seg('s-count', [[10, '10'], [15, '15'], [25, '25'], [40, '40']], st.count) +
       '<span class="label">Rythme</span>' + seg('s-pace', [['calme', 'Calme'], ['normal', 'Normal'], ['rapide', 'Rapide']], st.pace || 'normal') +
       '<span class="label">Difficulté</span>' + seg('s-diff', [['facile', 'Facile'], ['mixte', 'Mixte'], ['difficile', 'Difficile']], st.diff || 'mixte') +
+      '<span class="label">Ambiance</span>' + seg('s-theme', [['classique', 'Classique'], ['noel', 'Noël'], ['an', 'An 2027']], st.theme || 'classique') +
       '</div>' +
       '<div class="toggles"><button type="button" class="tog' + (st.finale ? ' on' : '') + '" id="s-fin">Finale ×2</button>' +
       '<button type="button" class="tog' + (st.teams ? ' on' : '') + '" id="s-teams">2 équipes</button>' +
@@ -934,6 +959,7 @@
     bindSeg('s-count', function (v) { upd({ count: Number(v) }); });
     bindSeg('s-pace', function (v) { upd({ pace: v }); });
     bindSeg('s-diff', function (v) { upd({ diff: v }); });
+    bindSeg('s-theme', function (v) { upd({ theme: v }); });
     on('topick', 'click', function () { C.screen = 'games'; C.view = ''; render(); });
     on('s-fin', 'click', function () { upd({ finale: !st.finale }); });
     on('s-teams', 'click', function () { upd({ teams: !st.teams }); });
@@ -1037,7 +1063,7 @@
       var all = (QUESTIONS[g] || []).filter(function (q) { return !DATA.reports[q.id]; });
       var done = all.filter(function (q) { return DATA.played[q.id]; }).length;
       var pct = all.length ? Math.round(done / all.length * 100) : 0;
-      return '<div class="qrow"><div class="rowx" style="font-size:15px"><b style="color:var(--ink)">' + esc(GAMES[g].name) + '</b><span>' + done + ' / ' + all.length + ' joués</span></div>' +
+      return '<div class="qrow"><div class="rowx" style="font-size:15px"><b style="color:var(--strong)">' + esc(GAMES[g].name) + '</b><span>' + done + ' / ' + all.length + ' joués</span></div>' +
         '<div class="gauge"><i style="width:' + pct + '%"></i></div>' + (done ? '<button type="button" class="linkbtn small" data-reset="' + g + '">Remettre à zéro</button>' : '') + '</div>';
     }).join('');
     var reps = [];
@@ -1047,7 +1073,7 @@
     var repHtml = reps.length ? reps.map(function (r) {
       return '<div class="prow"><span class="n" style="font-size:14px;white-space:normal">' + esc(r.t) + '</span><button type="button" class="tog" data-restore="' + r.id + '">Rétablir</button></div>';
     }).join('') : '<div class="muted" style="font-size:14px">Aucune question signalée.</div>';
-    var po = DATA.pool, online = '<div class="qrow"><div class="rowx" style="font-size:15px"><b style="color:var(--ink)">Réserve en ligne</b><span>' +
+    var po = DATA.pool, online = '<div class="qrow"><div class="rowx" style="font-size:15px"><b style="color:var(--strong)">Réserve en ligne</b><span>' +
       (po ? po.culture + ' Culture G · ' + po.estimation + ' Estimation' : 'chargement…') + '</span></div>' +
       (po ? '<div class="muted" style="font-size:13px">' + po.unseen + ' jamais vues par ce salon · ' + po.quizzes + ' quiz récupérés sur ' + po.catalog + ', la réserve se complète toute seule</div>' : '') +
       '<div class="credit">Questions <a href="https://www.openquizzdb.org" target="_blank" rel="noopener">OpenQuizzDB</a>, licence CC BY-SA 4.0</div></div>';
@@ -1118,7 +1144,7 @@
     var S = C.S, cur = S.cur;
     return topbar() +
       '<div class="stack" style="gap:8px"><div class="rowx"><span>' + esc(gameName(cur.g)) + (sub ? ' · ' + sub : '') + ' · ' + S.round + '/' + S.deck.length + (S.mult > 1 ? ' · ×2' : '') + '</span>' +
-      '<b style="color:var(--ink)"><span data-sec></span> s</b></div><div class="bar"><i data-bar></i></div></div>' +
+      '<b style="color:var(--strong)"><span data-sec></span> s</b></div><div class="bar"><i data-bar></i></div></div>' +
       '<h2>' + esc(cur.q) + '</h2>';
   }
 
@@ -1462,7 +1488,7 @@
   function headRow(label) {
     var S = C.S;
     return '<div class="stack" style="gap:8px"><div class="rowx"><span>' + esc(label) + ' · ' + S.round + '/' + S.deck.length + (S.mult > 1 ? ' · ×2' : '') + '</span>' +
-      '<b style="color:var(--ink)"><span data-sec></span> s</b></div><div class="bar"><i data-bar></i></div></div>';
+      '<b style="color:var(--strong)"><span data-sec></span> s</b></div><div class="bar"><i data-bar></i></div></div>';
   }
 
   function wordCard(w, small) {
@@ -2302,7 +2328,7 @@
     }
     var tiles = C.code.split('').map(function (c) { return '<span>' + c + '</span>'; }).join('');
     setView(key, '<div class="tvw"><div class="lobby"><div class="l">' +
-      '<div><p class="brand-k">Soirée jeux</p><h1 class="brand">Dé-lire</h1></div>' +
+      '<div><p class="brand-k">' + THEMES[theme].k + '</p><h1 class="brand">Dé-lire</h1></div>' +
       '<div class="qrrow"><div class="qr">' + qrSvg(joinUrl()) + '</div><div style="display:flex;flex-direction:column;gap:1rem">' +
       '<div style="font-size:1.7rem;font-weight:600">Scannez avec votre téléphone</div>' +
       '<div class="muted" style="font-size:1.25rem">ou ouvrez ' + esc(location.host + location.pathname.replace(/index\.html$/, '').replace(/\/$/, '')) + ' et entrez le code</div><div class="tiles">' + tiles + '</div></div></div></div>' +
@@ -2747,7 +2773,7 @@
   function showHome() {
     document.body.className = 'phone';
     C.view = 'home';
-    app.innerHTML = '<div class="ph"><div style="margin-top:6vh"><h1 class="title" style="font-size:46px">Dé-lire</h1><div class="muted" style="margin-top:8px">Le jeu de soirée de la famille</div></div>' +
+    app.innerHTML = '<div class="ph"><div style="margin-top:6vh"><h1 class="title logo" style="font-size:46px">Dé-lire</h1><div class="muted" style="margin-top:8px">Le jeu de soirée de la famille</div></div>' +
       '<div class="grow homedie"></div>' +
       '<div class="stack"><label class="label" for="code">Rejoindre une partie</label><input id="code" class="input code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">' +
       '<button class="btn" id="join">Rejoindre</button></div>' +
