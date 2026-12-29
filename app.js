@@ -1006,7 +1006,7 @@
       '<div class="muted" style="font-size:12.5px;margin-top:-4px">Questions en ligne : Culture G et Estimation piochent aussi dans une réserve OpenQuizzDB, sans reprendre celles que vous avez déjà vues.</div>' +
       '<button class="btn ghost small" id="topick">Choisir les jeux et leur fréquence</button>' +
       '<div class="grow"></div>' +
-      (rec ? '<button type="button" class="btn ghost small" id="recreset">Effacer le record Réflexe (' + esc(rec.name) + ', ' + rec.ms + ' ms)</button>' : '') +
+      (rec ? '<button type="button" class="btn ghost small" id="recreset">Effacer le record Réflexe (' + rec.ms + ' ms)</button>' : '') +
       '<button class="btn ghost small" id="toq">Banque de questions</button><button class="btn" id="done">Valider</button></div>')) return;
     function upd(patch) {
       var n = JSON.parse(JSON.stringify(st));
