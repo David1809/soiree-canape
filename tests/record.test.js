@@ -26,4 +26,11 @@ e = round([100, 119, 500]);   // trop rapide pour être humain : ignoré
 assert.equal(rec.ms, 150);
 e = round([150, 400, 500]);   // égalité : pas de détrônement
 assert.ok(!e.s.cur.broke);
+// remise à zéro : seul le capitaine, au salon, fait recharger le record à l'hôte
+let n = 0; e = mk(); e.o.reloadRecords = () => { n++; rec = null; };
+P.forEach(p => e.handle({ t: 'join', pid: p, name: p.toUpperCase() }));
+e.handle({ t: 'cmd', pid: 'b', cmd: 'records' }); assert.equal(n, 0);
+e.handle({ t: 'cmd', pid: 'a', cmd: 'records' }); assert.equal(n, 1);
+e = round([310, 320, 500]);   // après remise à zéro : nouveau premier record, sans détrônement
+assert.equal(rec.ms, 310); assert.ok(!e.s.cur.broke);
 console.log('OK record réflexe');

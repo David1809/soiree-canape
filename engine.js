@@ -789,6 +789,9 @@
         s.settings = sanitizeSettings(m.settings, s.settings);
         this.publish();
         break;
+      case 'records': // record remis à zéro par le capitaine : l'hôte oublie l'ancien
+        if (s.phase === 'lobby' && this.o.reloadRecords) this.o.reloadRecords();
+        break;
       case 'start':
         if (s.phase !== 'lobby' || !s.players.length) return;
         if (m.settings) s.settings = sanitizeSettings(m.settings, s.settings);

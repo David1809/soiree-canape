@@ -354,6 +354,7 @@
       var o = {};
       (r.data || []).forEach(function (x) { if (x.value && typeof x.value.ms === 'number') o[String(x.key).slice(7)] = x.value; });
       DATA.records = o;
+      if (C.S && C.S.phase === 'lobby' && C.screen === 'settings') render();
     });
   }
   function loadReports(cb) {
@@ -453,6 +454,7 @@
       recordsReady: function () { return DATA.recordsOk; },
       onError: function (e) { if (window.__diag) window.__diag('moteur', (e && e.message) + ' ' + String((e && e.stack) || '').split('\n')[1]); },
       getRecord: function (g) { return DATA.records[g] || null; },
+      reloadRecords: function () { delete DATA.records.reflexe; loadRecords(); },
       setRecord: function (g, rec) {
         DATA.records[g] = rec;
         sb.from('meta').upsert({ key: 'record:' + g, value: rec, updated_at: new Date().toISOString() }).then(function () {});
@@ -987,8 +989,8 @@
   function backToLobby() { C.screen = null; C.view = ''; render(); }
 
   function phoneSettings() {
-    var st = C.S.settings;
-    if (!setView('settings|' + JSON.stringify(st), '<div class="ph">' + screenHead('Réglages de la partie') +
+    var st = C.S.settings, rec = DATA.records.reflexe;
+    if (!setView('settings|' + JSON.stringify([st, rec || null]), '<div class="ph">' + screenHead('Réglages de la partie') +
       '<div class="setgrid">' +
       '<span class="label">Mode</span>' + seg('s-mode', [['zapping', 'Zapping'], ['manches', 'Par manches']], st.mode || 'zapping') +
       '<span class="label">Épreuves</span>' + seg('s-count', [[10, '10'], [15, '15'], [25, '25'], [40, '40']], st.count) +
@@ -1003,7 +1005,9 @@
       '<button type="button" class="tog' + (st.online !== false ? ' on' : '') + '" id="s-online">Questions en ligne</button></div>' +
       '<div class="muted" style="font-size:12.5px;margin-top:-4px">Questions en ligne : Culture G et Estimation piochent aussi dans une réserve OpenQuizzDB, sans reprendre celles que vous avez déjà vues.</div>' +
       '<button class="btn ghost small" id="topick">Choisir les jeux et leur fréquence</button>' +
-      '<div class="grow"></div><button class="btn ghost small" id="toq">Banque de questions</button><button class="btn" id="done">Valider</button></div>')) return;
+      '<div class="grow"></div>' +
+      (rec ? '<button type="button" class="btn ghost small" id="recreset">Effacer le record Réflexe (' + esc(rec.name) + ', ' + rec.ms + ' ms)</button>' : '') +
+      '<button class="btn ghost small" id="toq">Banque de questions</button><button class="btn" id="done">Valider</button></div>')) return;
     function upd(patch) {
       var n = JSON.parse(JSON.stringify(st));
       for (var k in patch) n[k] = patch[k];
@@ -1017,6 +1021,19 @@
     bindSeg('s-pace', function (v) { upd({ pace: v }); });
     bindSeg('s-diff', function (v) { upd({ diff: v }); });
     bindSeg('s-theme', function (v) { upd({ theme: v }); });
+    if (rec) on('recreset', 'click', function () {
+      if (!window.confirm('Effacer le record Réflexe de ' + rec.name + ' (' + rec.ms + ' ms) ? Il est commun à tous les salons et ne pourra pas être récupéré.')) return;
+      var b = $('recreset');
+      b.disabled = true;
+      function failed() { b.disabled = false; window.alert('Le record n\'a pas pu être effacé. Vérifie la connexion et réessaie.'); }
+      // les téléphones n'ont pas le droit de supprimer une ligne : une valeur vide veut dire « pas de record »
+      sb.from('meta').upsert({ key: 'record:reflexe', value: {}, updated_at: new Date().toISOString() }).then(function (r) {
+        if (r.error) return failed();
+        delete DATA.records.reflexe;
+        send({ t: 'cmd', cmd: 'records' });
+        render();
+      }, failed);
+    });
     on('topick', 'click', function () { C.screen = 'games'; C.view = ''; render(); });
     on('s-fin', 'click', function () { upd({ finale: !st.finale }); });
     on('s-teams', 'click', function () { upd({ teams: !st.teams }); });

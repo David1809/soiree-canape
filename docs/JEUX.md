@@ -12,7 +12,7 @@
 | imposteur | L'Imposteur | min. 3 joueurs, vote |
 | rebus | Rébus emoji | emojis Unicode 9 max (vieilles télés) |
 | petitbac | Petit Bac | unique 6 pts / partagé 3 pts, vérification collective |
-| reflexe | Réflexe | chrono fixe 15 s |
+| reflexe | Réflexe | chrono fixe 15 s ; record absolu commun à tous les salons, le capitaine peut l'effacer dans les Réglages |
 | memoire | Mémoire flash | grille d'emojis |
 | geo | Géo-Devine | toucher la carte pour poser l'épingle (glisser/pincer pour déplacer/zoomer, attraper l'épingle pour l'ajuster, paysage possible), points selon la distance |
 | chrono | Pile-poil | chrono fixe |
